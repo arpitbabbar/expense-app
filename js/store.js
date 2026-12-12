@@ -1,0 +1,356 @@
+// The app's data on this device, and everything you can do to it.
+// The phone is the source of truth for the screen; cloud.js copies changes to/from the account.
+//
+// Shape:
+//   groups  { id: { id, kind: 'group'|'direct'|'personal', name, emoji, currency, simplify, createdAt, updatedAt, deleted } }
+//   members { id: { id, groupId, name, userId, upi, left, updatedAt } }
+//   entries { id: { id, groupId, type: 'expense'|'payment', desc, category, date, amount, currency, rate,
+//                   paidBy, owed, split, note, source, createdBy, createdAt, updatedAt, updatedBy, deleted, log } }
+//   me      { groupId: memberId }   which member is you in each group (on this device)
+//   inbox   { id: { id, text, source, at, status: 'new'|'done'|'ignored', entryId, parsed } }
+//   payees  { key: { action: 'mine'|'ignore', category } }  remembered choices for captured payments
+//   profile { name, upi }   settings { theme, accent, ai }
+import { computeOwed, convert, balances, simplify, pairwise, shareOf } from './money.js';
+import { parseBankText } from './parser.js';
+
+const KEY = 'hisaab-v1';
+const listeners = new Set();
+export let state = load();
+
+function blank() {
+  return {
+    v: 1, profile: { name: '', upi: '' }, settings: { theme: 'auto', accent: 'mint', ai: true },
+    groups: {}, members: {}, entries: {}, me: {}, inbox: {}, payees: {}, dirty: {}, seen: {},
+  };
+}
+function load() {
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.v === 1) return { ...blank(), ...s }; } catch (e) { /* first run / private mode */ }
+  return blank();
+}
+export function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* storage full or blocked */ }
+  listeners.forEach(fn => fn());
+}
+export const subscribe = fn => { listeners.add(fn); return () => listeners.delete(fn); };
+export function replaceState(next) { state = { ...blank(), ...next }; save(); }
+
+export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+  const r = (Math.random() * 16) | 0; return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+}));
+const now = () => Date.now();
+/** Mark a row as changed here so cloud.js sends it. */
+function touch(kind, id) { state.dirty[`${kind}|${id}`] = now(); }
+
+/* ------------------------------ Groups & people ------------------------------ */
+
+export const myName = () => state.profile.name || 'Me';
+export const myMemberId = gid => state.me[gid] || null;
+export const groupMembers = (gid, { includeLeft = false } = {}) =>
+  Object.values(state.members).filter(m => m.groupId === gid && !m.deleted && (includeLeft || !m.left));
+export const memberName = (id, { you = true } = {}) => {
+  const m = state.members[id];
+  if (!m) return 'Someone';
+  return you && state.me[m.groupId] === id ? 'You' : m.name;
+};
+export const liveGroups = kind => Object.values(state.groups)
+  .filter(g => !g.deleted && (!kind || g.kind === kind))
+  .sort((a, b) => (lastActivity(b.id) - lastActivity(a.id)) || a.name.localeCompare(b.name));
+function lastActivity(gid) {
+  let t = state.groups[gid]?.createdAt || 0;
+  for (const e of Object.values(state.entries)) if (e.groupId === gid && e.updatedAt > t) t = e.updatedAt;
+  return t;
+}
+
+function newMember(groupId, name, extra = {}) {
+  const m = { id: uid(), groupId, name: String(name).trim().slice(0, 30) || 'Friend', userId: null, upi: '', left: false, updatedAt: now(), ...extra };
+  state.members[m.id] = m;
+  touch('member', m.id);
+  return m;
+}
+
+export function createGroup({ name, emoji = '', currency = 'INR', kind = 'group', people = [] }) {
+  const g = { id: uid(), kind, name: String(name).trim().slice(0, 40) || 'Group', emoji, currency, simplify: true, createdAt: now(), updatedAt: now(), deleted: false };
+  state.groups[g.id] = g;
+  touch('group', g.id);
+  const me = newMember(g.id, myName(), { upi: state.profile.upi || '', userId: state.userId || null });
+  state.me[g.id] = me.id;
+  for (const p of people) if (String(p).trim()) newMember(g.id, p);
+  save();
+  return g;
+}
+
+export function updateGroup(gid, patch) {
+  Object.assign(state.groups[gid], patch, { updatedAt: now() });
+  touch('group', gid);
+  save();
+}
+
+export function addMember(gid, name) { const m = newMember(gid, name); save(); return m; }
+
+export function updateMember(id, patch) {
+  Object.assign(state.members[id], patch, { updatedAt: now() });
+  touch('member', id);
+  save();
+}
+
+/** Remove someone: only if they have no expenses, otherwise they're marked as left (history stays right). */
+export function removeMember(id) {
+  const m = state.members[id];
+  const used = Object.values(state.entries).some(e => !e.deleted && e.groupId === m.groupId && ((e.paidBy || {})[id] || (e.owed || {})[id]));
+  if (used) {
+    const bal = groupBalances(m.groupId)[id] || 0;
+    if (bal !== 0) return { error: `${m.name} still has a balance. Settle up first.` };
+    Object.assign(m, { left: true, updatedAt: now() });
+  } else Object.assign(m, { deleted: true, updatedAt: now() });
+  touch('member', id);
+  save();
+  return { ok: true };
+}
+
+/** Your private group for personal spending (created on first use). */
+export function personalGroup() {
+  let g = liveGroups('personal')[0];
+  if (!g) g = createGroup({ name: 'Personal', kind: 'personal' });
+  return g;
+}
+
+/** The hidden 1:1 group with a friend, found by name (or user id), created if needed. */
+export function directGroupWith(name, userId = null) {
+  const key = norm(name);
+  for (const g of liveGroups('direct')) {
+    const other = groupMembers(g.id).find(m => m.id !== state.me[g.id]);
+    if (other && ((userId && other.userId === userId) || norm(other.name) === key)) return g;
+  }
+  const g = createGroup({ name: String(name).trim(), kind: 'direct', people: [name] });
+  if (userId) { const o = groupMembers(g.id).find(m => m.id !== state.me[g.id]); if (o) o.userId = userId; }
+  return g;
+}
+const norm = s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+/* ------------------------------ Expenses ------------------------------ */
+
+/**
+ * Create or update an expense / payment. `draft` holds the user's inputs:
+ *   { id?, groupId, type, desc, category, date, amount (paise, in `currency`), currency, rate, payers: {memberId: paise} | payerId, split: {mode, parts, items}, note, source }
+ * Works out `paidBy` and `owed` in the group's currency.
+ */
+export function saveEntry(draft) {
+  const g = state.groups[draft.groupId];
+  if (!g) return { error: 'Pick a group' };
+  const amount = Math.round(draft.amount || 0);
+  if (amount <= 0) return { error: 'Enter an amount' };
+  const currency = draft.currency || g.currency;
+  const rate = currency === g.currency ? 1 : Number(draft.rate) || 0;
+  if (rate <= 0) return { error: `Enter the ${currency} → ${g.currency} rate` };
+
+  let paidOrig;
+  if (draft.payers && Object.keys(draft.payers).length > 1) {
+    paidOrig = Object.fromEntries(Object.entries(draft.payers).filter(([, v]) => v > 0));
+    const sum = Object.values(paidOrig).reduce((s, v) => s + v, 0);
+    if (sum !== amount) return { error: 'What each person paid must add up to the total' };
+  } else {
+    const payer = draft.payerId || (draft.payers && Object.keys(draft.payers)[0]) || state.me[g.id];
+    paidOrig = { [payer]: amount };
+  }
+  let owedOrig;
+  if (draft.type === 'payment') owedOrig = draft.owed;
+  else {
+    const r = computeOwed(amount, draft.split);
+    if (r.error) return r;
+    owedOrig = r.owed;
+  }
+  const paidBy = convert(paidOrig, rate);
+  const owed = convert(owedOrig, rate);
+
+  const prev = draft.id && state.entries[draft.id];
+  const me = state.me[g.id];
+  const e = {
+    ...(prev || {}),
+    id: prev ? prev.id : uid(),
+    groupId: g.id, type: draft.type || 'expense',
+    desc: String(draft.desc || '').trim().slice(0, 80) || (draft.type === 'payment' ? 'Payment' : 'Expense'),
+    category: draft.category || 'other', date: draft.date, amount, currency, rate,
+    paidBy, owed, split: draft.type === 'payment' ? null : draft.split, note: String(draft.note || '').slice(0, 500),
+    source: prev ? prev.source : draft.source || 'manual',
+    createdBy: prev ? prev.createdBy : me, createdAt: prev ? prev.createdAt : now(),
+    updatedAt: now(), updatedBy: me, deleted: false,
+  };
+  e.log = [...(prev?.log || []), { at: now(), by: me, what: prev ? (prev.deleted ? 'restored' : 'edited') : 'added' }].slice(-12);
+  // A previous group (moved to another group): the old row must disappear there too.
+  if (prev && prev.groupId !== g.id) { /* group can't change after creation; UI prevents it */ }
+  state.entries[e.id] = e;
+  touch('entry', e.id);
+  save();
+  return { entry: e };
+}
+
+export function deleteEntry(id) {
+  const e = state.entries[id];
+  if (!e) return;
+  e.deleted = true;
+  e.updatedAt = now();
+  e.updatedBy = state.me[e.groupId];
+  e.log = [...(e.log || []), { at: now(), by: e.updatedBy, what: 'deleted' }].slice(-12);
+  touch('entry', id);
+  save();
+}
+export function restoreEntry(id) {
+  const e = state.entries[id];
+  if (!e) return;
+  e.deleted = false;
+  e.updatedAt = now();
+  e.updatedBy = state.me[e.groupId];
+  e.log = [...(e.log || []), { at: now(), by: e.updatedBy, what: 'restored' }].slice(-12);
+  touch('entry', id);
+  save();
+}
+
+/** Record that `from` paid `to` (settling up). */
+export function recordPayment(gid, from, to, amount, method = 'cash') {
+  return saveEntry({
+    groupId: gid, type: 'payment', desc: method === 'upi' ? 'Paid via UPI' : 'Payment', category: 'payment',
+    date: today(), amount, payerId: from, owed: { [to]: amount }, source: method,
+  });
+}
+
+export const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+/* ------------------------------ Numbers ------------------------------ */
+
+export const groupEntries = (gid, { withDeleted = false } = {}) =>
+  Object.values(state.entries).filter(e => e.groupId === gid && (withDeleted || !e.deleted))
+    .sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.createdAt - a.createdAt);
+
+export function groupBalances(gid) {
+  return balances(groupEntries(gid), groupMembers(gid, { includeLeft: true }).map(m => m.id));
+}
+
+/** Suggested payments for a group (simplified or direct, per the group's setting). */
+export function groupPlan(gid) {
+  const g = state.groups[gid];
+  return g && g.simplify === false ? pairwise(groupEntries(gid)) : simplify(groupBalances(gid));
+}
+
+export function groupTotal(gid) {
+  return groupEntries(gid).filter(e => e.type === 'expense').reduce((s, e) => s + Object.values(e.owed).reduce((a, b) => a + b, 0), 0);
+}
+
+/** Expenses that make up one person's balance in a group ("show the working"). */
+export function balanceBreakdown(gid, memberId) {
+  return groupEntries(gid).map(e => ({ e, net: ((e.paidBy || {})[memberId] || 0) - ((e.owed || {})[memberId] || 0) })).filter(x => x.net);
+}
+
+/** Everyone you share money with, across all groups and 1:1s, with the net per group.
+ *  [{ key, name, total, groups: [{ gid, memberId, amount }] }]  amount > 0 = they owe you. */
+export function friends() {
+  const out = new Map();
+  for (const g of liveGroups()) {
+    if (g.kind === 'personal') continue;
+    const me = state.me[g.id];
+    if (!me) continue;
+    const mems = groupMembers(g.id, { includeLeft: true });
+    for (const m of mems) if (m.id !== me) bucket(out, m).seen = true;
+    for (const p of groupPlan(g.id)) {
+      if (p.from !== me && p.to !== me) continue;
+      const other = state.members[p.from === me ? p.to : p.from];
+      if (!other) continue;
+      const amt = p.to === me ? p.amount : -p.amount;
+      const b = bucket(out, other);
+      if (g.currency === 'INR') b.total += amt;
+      else b.other[g.currency] = (b.other[g.currency] || 0) + amt;
+      b.groups.push({ gid: g.id, memberId: other.id, amount: amt, currency: g.currency });
+    }
+  }
+  return [...out.values()].sort((a, b) => Math.abs(b.total) - Math.abs(a.total) || a.name.localeCompare(b.name));
+}
+function bucket(map, m) {
+  const key = m.userId || norm(m.name);
+  if (!map.has(key)) map.set(key, { key, name: m.name, userId: m.userId, upi: m.upi, total: 0, other: {}, groups: [] });
+  const b = map.get(key);
+  if (!b.upi && m.upi) b.upi = m.upi;
+  return b;
+}
+
+/** Your spending between two dates (inclusive, 'YYYY-MM-DD'): personal spends + your share of group bills. In INR only. */
+export function mySpending(from, to) {
+  const rows = [];
+  for (const e of Object.values(state.entries)) {
+    if (e.deleted || e.type !== 'expense' || e.date < from || e.date > to) continue;
+    const g = state.groups[e.groupId];
+    if (!g || g.deleted || g.currency !== 'INR') continue;
+    const share = shareOf(e, state.me[g.id]);
+    if (share) rows.push({ e, g, share });
+  }
+  rows.sort((a, b) => b.e.date.localeCompare(a.e.date) || b.e.createdAt - a.e.createdAt);
+  const byCat = {}, byGroup = {};
+  let total = 0;
+  for (const r of rows) {
+    total += r.share;
+    byCat[r.e.category] = (byCat[r.e.category] || 0) + r.share;
+    const gk = r.g.kind === 'personal' ? 'personal' : r.g.id;
+    byGroup[gk] = (byGroup[gk] || 0) + r.share;
+  }
+  return { total, rows, byCat, byGroup };
+}
+
+/** Recent changes across all your groups, newest first. */
+export function activity(limit = 50) {
+  const items = [];
+  for (const e of Object.values(state.entries)) {
+    const g = state.groups[e.groupId];
+    if (!g || g.deleted) continue;
+    const last = (e.log || [])[e.log.length - 1] || { at: e.updatedAt, by: e.updatedBy, what: 'added' };
+    items.push({ e, g, ...last });
+  }
+  return items.sort((a, b) => b.at - a.at).slice(0, limit);
+}
+
+/* ------------------------------ Capture inbox ------------------------------ */
+
+/** Add captured text (bank SMS, UPI share…). Returns the item, or null if it isn't a payment / is a duplicate. */
+export function addToInbox(text, source = 'paste', at = now()) {
+  const parsed = parseBankText(text);
+  if (!parsed || parsed.direction !== 'debit') return null;
+  const dup = Object.values(state.inbox).find(i =>
+    (parsed.ref && i.parsed?.ref === parsed.ref) || (i.text === text && Math.abs(i.at - at) < 86400000));
+  if (dup) return null;
+  const rule = parsed.payee && state.payees[payeeKey(parsed.payee)];
+  const item = { id: uid(), text: String(text).slice(0, 1000), source, at, status: 'new', parsed, entryId: null };
+  if (rule && rule.action === 'ignore') item.status = 'ignored';
+  state.inbox[item.id] = item;
+  if (rule && rule.action === 'mine') fileAsMine(item.id, rule.category, { auto: true });
+  save();
+  return item;
+}
+export const payeeKey = p => norm(String(p).replace(/@.*/, ''));
+export const inboxItems = (status = 'new') => Object.values(state.inbox).filter(i => i.status === status).sort((a, b) => b.at - a.at);
+
+/** "Mine": a personal expense, optionally remembered for this payee. */
+export function fileAsMine(id, category, { remember = false, auto = false } = {}) {
+  const item = state.inbox[id];
+  const g = personalGroup();
+  const p = item.parsed;
+  const r = saveEntry({
+    groupId: g.id, type: 'expense', desc: prettyPayee(p.payee) || 'Payment', category: category || p.category,
+    date: p.date, amount: p.amount, split: { mode: 'equal', parts: { [state.me[g.id]]: 1 } }, source: auto ? 'auto' : 'sms',
+  });
+  if (r.entry) Object.assign(item, { status: 'done', entryId: r.entry.id, auto });
+  if (remember && p.payee) state.payees[payeeKey(p.payee)] = { action: 'mine', category: category || p.category };
+  save();
+  return r;
+}
+export function ignoreInbox(id, { remember = false } = {}) {
+  const item = state.inbox[id];
+  item.status = 'ignored';
+  if (remember && item.parsed.payee) state.payees[payeeKey(item.parsed.payee)] = { action: 'ignore' };
+  save();
+}
+export function markInboxDone(id, entryId) { Object.assign(state.inbox[id], { status: 'done', entryId }); save(); }
+
+/** "SWIGGY LIMITED" → "Swiggy", "rahul.sharma@okaxis" → "Rahul Sharma" */
+export function prettyPayee(p) {
+  if (!p) return '';
+  let s = String(p).replace(/@.*/, '').replace(/[._-]+/g, ' ').replace(/\b(ltd|limited|pvt|private|india|llp)\b/gi, '').replace(/\d{6,}/g, '').trim();
+  if (!s) return String(p);
+  return s.toLowerCase().replace(/\b\p{L}/gu, c => c.toUpperCase()).slice(0, 40);
+}
