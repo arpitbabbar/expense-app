@@ -1,5 +1,5 @@
 // Lets the app open without internet. Always tries the network first so updates show up.
-const CACHE = 'hisaab-v1';
+const CACHE = 'hisaab-v2';
 const FILES = ['./', './index.html', './styles.css', './manifest.json', './privacy.html', './icon.svg', './icon-180.png', './icon-192.png', './icon-512.png',
   './vendor/supabase.js', './js/app.js', './js/ai.js', './js/capture.js', './js/cloud.js', './js/config.js', './js/expense.js', './js/icons.js',
   './js/importer.js', './js/money.js', './js/parser.js', './js/settle.js', './js/store.js', './js/ui.js'];
