@@ -1,0 +1,9 @@
+<!-- Paste into Supabase → Authentication → Emails, for "Confirm signup", "Magic Link" and "Change Email Address".
+     Subject: Your Hisaab code: {{ .Token }} -->
+<div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:420px;margin:0 auto;padding:28px 24px;background:#ffffff;color:#1a1d21">
+  <div style="font-size:20px;font-weight:700;margin-bottom:20px"><span style="color:#16a37a">●</span> Hisaab</div>
+  <p style="font-size:15px;line-height:1.5;margin:0 0 16px">Here's your code to sign in:</p>
+  <div style="font-size:34px;font-weight:700;letter-spacing:8px;background:#e9f8f2;color:#0f7a5b;border-radius:12px;padding:16px 0;text-align:center;margin:0 0 16px">{{ .Token }}</div>
+  <p style="font-size:14px;line-height:1.5;color:#5c636b;margin:0 0 8px">Type it into the app. It works for the next hour.</p>
+  <p style="font-size:13px;line-height:1.5;color:#8a9199;margin:24px 0 0">Didn't ask for this? Ignore this email; nobody can sign in without the code.</p>
+</div>

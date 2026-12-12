@@ -23,7 +23,7 @@ Open http://127.0.0.1:8765. Without the cloud set up it runs on the device only 
 ## Set up the cloud (once, ~15 minutes)
 1. **Supabase:** create a new project (free tier). SQL Editor → paste `supabase/schema.sql` → Run.
 2. **Auth → Sign In / Providers:** Email on; **Allow anonymous sign-ins** on (lets friends join from a link without an email).
-   Email template "Magic Link": make it show the code with `{{ .Token }}` (the app signs in with a 6-digit code).
+   Email templates "Confirm signup", "Magic Link" and "Change Email Address": paste `supabase/email-code.html` (shows the code with `{{ .Token }}`; the app signs in with a 6-digit code).
    SMTP: same Gmail app-password setup as the workout app (Supabase's built-in email is limited to 2/hour).
 3. **Settings → API:** copy the Project URL and the publishable key into `js/config.js`.
 4. **Edge Functions** (dashboard → Edge Functions → Deploy a new function → via editor), each with **Verify JWT off**:
