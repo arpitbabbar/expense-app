@@ -9,6 +9,7 @@ import * as CAP from './capture.js';
 import { cloud } from './cloud.js';
 import { APP_NAME, APP_VERSION } from './config.js';
 import { exportGroupCsv, importSplitwiseCsv } from './importer.js';
+import { aiAvailable } from './ai.js';
 
 const EXAMPLES = ['450 lunch with rahul', 'amit paid 3k cab goa', '1200 dinner everyone', 'chai 40', '500 movie for neha', 'kal 2.5k groceries'];
 let spendMonth = null; // [year, month]
@@ -78,7 +79,8 @@ function quickBox(id, gid = '') {
     <input id="${id}" name="q" placeholder="${gid ? 'Type it: 300 cab, amit paid' : `Type it: ${ex}`}" autocomplete="off" enterkeyhint="send" aria-label="Type an expense">
     <button class="quick-go" aria-label="Add">${icon('send')}</button></form>
     <div class="quick-under"><button class="link-btn" data-action="add" data-gid="${gid}">${icon('circle-plus')} Add with the form</button>
-    <span class="muted small">${icon('mic')} use your keyboard's mic</span></div>`;
+    ${aiAvailable() ? `<label class="link-btn">${icon('camera')} Scan bill<input type="file" accept="image/*" data-file="scan" data-gid="${gid}" hidden></label>`
+      : `<span class="muted small">${icon('mic')} use your keyboard's mic</span>`}</div>`;
 }
 
 function friendRow(f) {
@@ -638,6 +640,7 @@ document.addEventListener('change', ev => {
     if (el.dataset.gset === 'name' && !v) return;
     S.updateGroup(el.dataset.gid, { [el.dataset.gset]: v });
   }
+  if (el.dataset.file === 'scan' && el.files[0]) { X.scanImage(el.files[0], { inGroup: el.dataset.gid || null }); el.value = ''; return; }
   if (el.dataset.file && el.files[0]) {
     const file = el.files[0];
     file.text().then(text => {

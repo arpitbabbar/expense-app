@@ -149,3 +149,17 @@ exception when insufficient_privilege then raise notice 'ok: stranger expense up
 end $$;
 reset role;
 select pg_temp.check((select name from public.groups where id = '33333333-0000-0000-0000-000000000000') = 'Flat 302', 'group unchanged by stranger');
+
+-- AI usage counter: only the server (service role) may call it
+set role authenticated;
+select pg_temp.act(:A);
+do $$ begin
+  perform public.ai_bump('aaaaaaaa-0000-0000-0000-000000000001');
+  raise exception 'FAILED: app users can bump AI usage';
+exception when insufficient_privilege then raise notice 'ok: ai_bump is server-only';
+end $$;
+reset role;
+set role service_role;
+select pg_temp.check(public.ai_bump('aaaaaaaa-0000-0000-0000-000000000001') = 1, 'first AI call counted');
+select pg_temp.check(public.ai_bump('aaaaaaaa-0000-0000-0000-000000000001') = 2, 'second AI call counted');
+reset role;

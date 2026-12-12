@@ -6,7 +6,7 @@ import { esc, icon, money, niceDate, openSheet, updateSheet, closeSheet, toast, 
 import { openExpense } from './expense.js';
 import { openSettle } from './settle.js';
 import { cloud } from './cloud.js';
-import { SUPABASE_URL } from './config.js';
+import { SUPABASE_URL, APP_NAME } from './config.js';
 
 export function inboxCard() {
   const items = S.inboxItems();
@@ -117,7 +117,7 @@ function setupHtml() {
   <p class="muted">Never type an expense again: your bank's payment SMS goes straight into your Inbox. You just tap <b>Mine</b> or <b>Split</b>.</p>
 
   <h3>Works everywhere, no setup</h3>
-  <p>Copy a bank SMS or a GPay/PhonePe "paid" message and paste it into the box on Home. On Android you can also <b>Share</b> it straight to ${esc('Hisaab')}.</p>
+  <p>Copy a bank SMS or a GPay/PhonePe "paid" message and paste it into the box on Home. On Android you can also <b>Share</b> it straight to ${esc(APP_NAME)}.</p>
 
   <h3>Fully automatic</h3>
   ${!signedIn ? `<p class="muted">Sign in first (Settings → Account) to get your personal capture link.</p>` : link ? `

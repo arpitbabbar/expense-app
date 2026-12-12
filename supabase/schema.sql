@@ -274,6 +274,22 @@ language sql security definer set search_path = '' as $$
   delete from public.inbox where user_id = auth.uid() returning *;
 $$;
 
+/* ------------------------------ AI helper usage ------------------------------ */
+
+-- Count one AI helper call for a person today and return the new total (used by the parse Edge Function only)
+create or replace function public.ai_bump(uid uuid) returns integer
+language sql security definer set search_path = '' as $$
+  insert into public.ai_usage (user_id, day, calls) values (uid, current_date, 1)
+  on conflict (user_id, day) do update set calls = public.ai_usage.calls + 1
+  returning calls;
+$$;
+revoke execute on function public.ai_bump(uuid) from public, anon, authenticated;
+do $$ begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant execute on function public.ai_bump(uuid) to service_role;
+  end if;
+end $$;
+
 /* ------------------------------ Account ------------------------------ */
 
 -- "Delete my account": removes the login, your inbox and capture link. In groups, your name stays

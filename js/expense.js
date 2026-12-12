@@ -393,6 +393,35 @@ export async function quickAdd(text, { inGroup = null, onBank = null } = {}) {
   return true;
 }
 
+/** Receipt / UPI screenshot → shrink on the phone → AI helper → pre-filled sheet. */
+export async function scanImage(file, { inGroup = null } = {}) {
+  if (!aiAvailable()) return toast('Sign in (Settings) to scan receipts');
+  toast('Reading the picture…');
+  try {
+    const dataUrl = await shrink(file, 1280);
+    const ctx = parseContext(inGroup ? { defaultGroupId: inGroup } : {});
+    const p = await aiParse('Read this receipt or payment screenshot.', ctx, dataUrl);
+    if (!p || !p.amount) return toast('Couldn\'t find an amount in that picture');
+    if (inGroup && !p.groupId) { p.groupId = inGroup; p.split = 'equal'; p.memberIds = S.groupMembers(inGroup).map(m => m.id); p.payerId = S.myMemberId(inGroup); }
+    openExpense(draftFrom(p, '', true));
+  } catch (e) { toast(e.message || 'Couldn\'t read that picture'); }
+}
+function shrink(file, max) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      resolve(c.toDataURL('image/jpeg', 0.8));
+    };
+    img.onerror = () => reject(new Error('That file isn\'t a picture'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
 export function draftFrom(p, text, viaAi = false) {
   const init = {
     amount: p.amount, desc: p.desc || '', category: p.category || 'other', date: p.date || S.today(),
