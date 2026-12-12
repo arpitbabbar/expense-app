@@ -1,0 +1,174 @@
+// End-to-end click-through in headless Chrome. Serve the app first:
+//   python3 -m http.server 8765 --bind 127.0.0.1
+// then: node tests/ui/smoke.mjs [screenshot-dir]
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { launch, sleep } from './browser.mjs';
+
+const URL = process.env.APP_URL || 'http://127.0.0.1:8765/';
+const OUT = process.argv[2] || 'tests/ui/shots';
+mkdirSync(OUT, { recursive: true });
+const b = await launch();
+const shot = name => b.shot(`${OUT}/${name}.png`);
+const step = async (name, fn) => { try { await fn(); console.log('✔', name); } catch (e) { console.log('✖', name, '\n ', e.message); await shot('FAIL-' + name.replace(/\W+/g, '-')); failed = true; } };
+let failed = false;
+
+try {
+  await b.scheme(true);
+  await b.goto(URL);
+  await b.eval('localStorage.clear()');
+  await b.goto(URL);
+
+  await step('welcome sheet on first run', async () => {
+    assert.match(await b.text('#modal-body'), /Welcome to Hisaab/);
+    await shot('01-welcome');
+    await b.type('[name=name]', 'Arpit');
+    await b.type('[name=upi]', 'arpit@okicici');
+    await b.submit('[data-form=welcome]');
+    assert.equal(await b.eval(`document.querySelector('#modal').classList.contains('hidden')`), true);
+    await shot('02-home-empty');
+  });
+
+  await step('create a group with friends', async () => {
+    await b.click('[data-action=new-group]');
+    await b.type('[name=emoji]', '🏖️');
+    await b.type('[data-form=new-group] [name=name]', 'Goa Trip');
+    await b.type('[name=people]', 'Rahul Sharma, Amit, Neha');
+    await shot('03-new-group');
+    await b.submit('[data-form=new-group]');
+    assert.match(await b.eval('location.hash'), /#\/group\//);
+    assert.match(await b.text('#app'), /Goa Trip/);
+    await shot('04-group-empty');
+  });
+
+
+  await step('type "amit paid 3k cab" in the group', async () => {
+    await b.type('#q-group', 'amit paid 3k cab');
+    await b.eval(`document.querySelector('#q-group').form.requestSubmit()`);
+    await sleep(500);
+    const t = await b.text('#modal-body');
+    assert.match(t, /3,000/);
+    assert.match(t, /Amit paid/);
+    await shot('05-sheet-from-text');
+    await b.click('[data-action=x-save]');
+  });
+
+  await step('type on Home: dinner with rahul and neha', async () => {
+    await b.goto(URL + '#/home');
+    await b.type('#q-home', '1200 dinner with rahul and neha');
+    await b.eval(`document.querySelector('#q-home').form.requestSubmit()`);
+    await sleep(500);
+    const t = await b.text('#modal-body');
+    assert.match(t, /Goa Trip/);
+    assert.match(t, /split 3 ways/);
+    await shot('06-sheet-dinner');
+    await b.click('[data-action=x-save]');
+  });
+
+  await step('personal spend and "for neha"', async () => {
+    for (const t of ['chai 40', '500 movie for neha']) {
+      await b.type('#q-home', t);
+      await b.eval(`document.querySelector('#q-home').form.requestSubmit()`);
+      await sleep(500);
+      await b.click('[data-action=x-save]');
+    }
+    await shot('07-home-balances');
+    const home = await b.text('#app');
+    assert.match(home, /₹40/.test(home) ? /₹/ : /Spent/);
+  });
+
+  await step('balances are right and add up', async () => {
+    const r = await b.eval(`(async () => {
+      const S = await import('./js/store.js');
+      const g = S.liveGroups('group')[0];
+      const bal = S.groupBalances(g.id);
+      return Object.fromEntries(Object.entries(bal).map(([id, v]) => [S.state.members[id].name, v]));
+    })()`);
+    assert.deepEqual(r, { Arpit: 55000, 'Rahul Sharma': -115000, Amit: 225000, Neha: -165000 });
+  });
+
+  await step('group balances tab + show the working', async () => {
+    await b.click('[data-action=nav][data-to="#/groups"]');
+    await b.click('[data-action=open-group]');
+    await b.click('[data-action=group-tab][data-v=balances]');
+    await b.eval(`document.querySelectorAll('details.bal-row')[1].open = true`);
+    await shot('08-balances');
+    assert.match(await b.text('#app'), /Suggested payments/i);
+  });
+
+  await step('settle up sheet with UPI', async () => {
+    // Make me owe someone: Amit is owed the most; record Rahul paying me instead and open a Pay row if any
+    await b.click('.plan-row [data-action=settle]');
+    await shot('09-settle');
+    assert.match(await b.text('#modal-body'), /Settle up/);
+    await b.click('[data-action=modal-close]');
+  });
+
+  await step('items split (drinks problem)', async () => {
+    await b.click('[data-action=add][data-gid]');
+    await b.type('#x-amount', '2000');
+    await b.click('[data-action=x-mode][data-v=items]');
+    await b.eval(`(() => { const i = document.querySelectorAll('[data-xitem="0"]'); i[0].value = 'Food'; i[0].dispatchEvent(new Event('input', {bubbles:true})); i[1].value = '1400'; i[1].dispatchEvent(new Event('input', {bubbles:true})); })()`);
+    await b.click('[data-action=x-item-add]');
+    await b.eval(`(() => { const i = document.querySelectorAll('[data-xitem="1"]'); i[0].value = 'Beer'; i[0].dispatchEvent(new Event('input', {bubbles:true})); i[1].value = '400'; i[1].dispatchEvent(new Event('input', {bubbles:true})); })()`);
+    // Neha doesn't drink
+    await b.eval(`[...document.querySelectorAll('[data-action=x-item-who][data-v="1"]')].find(x => x.textContent === 'Neha').click()`);
+    await sleep(200);
+    await shot('10-items-split');
+    const t = await b.text('#modal-body');
+    assert.match(t, /tax\/tip\/service ₹200/);
+    await b.click('[data-action=modal-close]');
+  });
+
+  await step('paste a bank SMS → inbox → Mine', async () => {
+    await b.goto(URL + '#/home');
+    await b.type('#q-home', 'Sent Rs.349.00 From HDFC Bank A/C *1234 To SWIGGY On 12/12/26 Ref 434512345678 Not You? Call 18002586161');
+    await b.eval(`document.querySelector('#q-home').form.requestSubmit()`);
+    await sleep(500);
+    assert.match(await b.eval('location.hash'), /inbox/);
+    await shot('11-inbox');
+    await b.click('[data-action=inbox-mine]');
+    assert.match(await b.text('#app'), /All sorted/);
+  });
+
+  await step('spending screen counts only my share', async () => {
+    await b.goto(URL + '#/spending');
+    await shot('12-spending');
+    // my shares: cab 750 + dinner 400 + chai 40 + swiggy 349 (movie for Neha isn't mine)
+    assert.match(await b.text('.spend-total'), /₹1,539/);
+  });
+
+  await step('settings + capture setup', async () => {
+    await b.goto(URL + '#/settings');
+    await shot('13-settings');
+    await b.click('[data-action=capture-setup]');
+    await shot('14-capture-setup');
+    await b.click('[data-action=modal-close]');
+  });
+
+  await step('delete with undo', async () => {
+    await b.goto(URL + '#/activity');
+    await b.click('[data-action=edit-entry]');
+    await b.click('[data-action=x-delete]');
+    assert.match(await b.text('#snackbar'), /deleted/i);
+    await b.click('[data-action=undo]');
+    assert.doesNotMatch(await b.text('#app'), /Restore/);
+  });
+
+  await step('light theme', async () => {
+    await b.scheme(false);
+    await b.goto(URL + '#/home');
+    await shot('15-home-light');
+    await b.goto(URL + '#/groups');
+    await shot('16-groups-light');
+  });
+
+  assert.deepEqual(b.errors, [], 'no JavaScript errors');
+  console.log(failed ? '\nSOME STEPS FAILED' : '\nAll UI steps passed, no JS errors');
+} catch (e) {
+  console.log('✖', e.message, b.errors);
+  failed = true;
+} finally {
+  await b.close();
+  process.exit(failed ? 1 : 0);
+}

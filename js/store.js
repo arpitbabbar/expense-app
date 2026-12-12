@@ -20,7 +20,7 @@ export let state = load();
 function blank() {
   return {
     v: 1, profile: { name: '', upi: '' }, settings: { theme: 'auto', accent: 'mint', ai: true },
-    groups: {}, members: {}, entries: {}, me: {}, inbox: {}, payees: {}, dirty: {}, seen: {},
+    groups: {}, members: {}, entries: {}, me: {}, inbox: {}, payees: {}, dirty: {}, cloud: null,
   };
 }
 function load() {

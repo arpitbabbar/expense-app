@@ -1,7 +1,7 @@
 // Add / edit an expense. Opened empty from the + button, or pre-filled from the type-it box,
 // the capture inbox or the AI helper.
 import * as S from './store.js';
-import { parseExpense, parseBankText, CATEGORIES } from './parser.js';
+import { parseExpense, parseBankText, guessCategory as guess, CATEGORIES } from './parser.js';
 import { computeOwed, CURRENCIES } from './money.js';
 import { esc, icon, money, openSheet, updateSheet, closeSheet, toast, undoBar, avatar, parseAmountInput, rupees, $ } from './ui.js';
 import { aiAvailable, aiParse } from './ai.js';
@@ -243,8 +243,8 @@ export function onInput(el) {
   }
   return false;
 }
-function refreshSplit() { const box = $('#x-split'); if (box) box.innerHTML = splitRows(members(), ''); refreshPreview(); }
-import { guessCategory as guess } from './parser.js';
+function refreshSplit() { const box = $('#x-split'); if (box) box.innerHTML = splitRows(members(), symbol()); refreshPreview(); }
+const symbol = () => { const c = d.currency || group().currency; return (CURRENCIES[c] || c + ' ').trim(); };
 
 export const actions = {
   'x-cat': el => { d.category = el.dataset.v; document.querySelectorAll('.cat').forEach(b => b.classList.toggle('active', b === el)); },

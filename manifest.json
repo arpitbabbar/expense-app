@@ -1,0 +1,25 @@
+{
+  "name": "Hisaab",
+  "short_name": "Hisaab",
+  "description": "Split expenses with friends and track your own spending. Type it like a text.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b0b0c",
+  "theme_color": "#0b0b0c",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "share_target": {
+    "action": "./",
+    "method": "GET",
+    "params": { "title": "title", "text": "text", "url": "url" }
+  },
+  "shortcuts": [
+    { "name": "Add expense", "url": "./#/home", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Inbox", "url": "./#/inbox", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
+  ]
+}

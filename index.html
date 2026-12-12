@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Hisaab</title>
+  <meta name="description" content="Split expenses with friends and track your own spending. Type it like a text.">
+  <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f2f2f5" media="(prefers-color-scheme: light)">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Hisaab">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="styles.css">
+  <script>
+    // Apply the chosen theme and accent before the page draws (no flash)
+    try {
+      const s = (JSON.parse(localStorage.getItem('hisaab-v1')) || {}).settings || {};
+      if (s.theme === 'dark' || s.theme === 'light') document.documentElement.dataset.theme = s.theme;
+      if (s.accent && s.accent !== 'mint') document.documentElement.dataset.accent = s.accent;
+    } catch (e) {}
+  </script>
+</head>
+<body>
+  <main id="app"></main>
+
+  <div id="snackbar" class="snackbar hidden" role="status" aria-live="polite"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-action="modal-close"></div>
+    <div class="modal-sheet">
+      <button class="icon-btn small modal-x" data-action="modal-close" aria-label="Close"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <nav class="tabbar" id="tabbar"></nav>
+
+  <script src="vendor/supabase.js"></script>
+  <script type="module">
+    import { icon } from './js/icons.js';
+    const tabs = [['#/home', 'house', 'Home'], ['#/groups', 'users', 'Groups'], ['add', 'plus', 'Add'], ['#/spending', 'chart-pie', 'Spending'], ['#/settings', 'settings', 'Settings']];
+    document.getElementById('tabbar').innerHTML = tabs.map(([to, ic, label]) => to === 'add'
+      ? `<button class="add-tab" data-action="add" aria-label="Add expense"><span class="ic">${icon(ic)}</span>${label}</button>`
+      : `<button data-action="nav" data-to="${to}"><span class="ic">${icon(ic)}</span>${label}</button>`).join('');
+  </script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
