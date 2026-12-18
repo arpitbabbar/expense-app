@@ -134,6 +134,8 @@ function friendly(error) {
   if (/rate limit|too many/i.test(m)) return 'Too many tries. Wait a minute and try again.';
   if (/expired|invalid/i.test(m) && /otp|token|code/i.test(m)) return 'That code is wrong or has expired.';
   if (/fetch|network/i.test(m)) return 'No internet connection.';
+  if (['42703', '42883', 'PGRST202', 'PGRST204'].includes(error?.code) || /schema cache|column .* does not exist/i.test(m))
+    return 'The server needs the latest database update (run supabase/schema.sql in Supabase → SQL Editor). Your data is safe on this phone.';
   return m;
 }
 
