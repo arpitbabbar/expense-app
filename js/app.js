@@ -187,6 +187,7 @@ function groupScreen(gid) {
       ${g.kind === 'group' ? `<button class="chip small" data-action="people" data-gid="${gid}">${icon('user-plus')} People</button>` : ''}</div>
     <p class="g-bal">${mine > 0 ? `You get back <strong class="pos">${money(mine, g.currency)}</strong>` : mine < 0 ? `You owe <strong class="neg">${money(-mine, g.currency)}</strong>` : 'You\'re all settled up'}
       <span class="muted small"> · total spent ${money(S.groupTotal(gid), g.currency)}</span></p>
+    ${dupNote(gid)}
     <div class="btn-row">
       <button class="btn primary grow" data-action="add" data-gid="${gid}">${icon('plus')} Expense</button>
       <button class="btn grow" data-action="settle-pick" data-gid="${gid}" ${plan.length ? '' : 'disabled'}>${icon('handshake')} Settle up</button>
@@ -356,8 +357,9 @@ function newGroupSheet() {
   openSheet(`<div class="sheet-head"><h2>New group</h2></div>
   <form data-form="new-group">
     <div class="name-row"><input name="emoji" class="emoji-input" maxlength="4" placeholder="🏖️" aria-label="Emoji"><input name="name" placeholder="Goa trip, Flat 302…" maxlength="40" required></div>
-    <label class="field">Who's in it? (names, comma separated. They can join later from the link)
-      <textarea name="people" rows="2" placeholder="Rahul, Amit, Neha"></textarea></label>
+    <label class="field">Who's in it? Names or emails, comma separated
+      <textarea name="people" rows="2" placeholder="Rahul, avesh@gmail.com, Neha" autocapitalize="words"></textarea></label>
+    <p class="muted small">Added by email: they see the group as soon as they sign in with that email. Others join from the invite link.</p>
     <label class="field">Currency<select name="currency">${Object.keys(CURRENCIES).map(c => `<option ${c === 'INR' ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
     <button class="btn primary block" style="margin-top:16px">${icon('check')} Create</button>
   </form>`);
@@ -384,19 +386,62 @@ function peopleSheet(gid, note = '') {
   const ms = S.groupMembers(gid);
   const bal = S.groupBalances(gid);
   const balTxt = id => { const b = bal[id] || 0; if (!b) return ''; return ` · <span class="${b > 0 ? 'pos' : 'neg'}">${b > 0 ? 'gets back' : 'owes'} ${money(Math.abs(b), g.currency)}</span>`; };
+  const status = m => m.id === me ? 'You' : m.userId ? 'Joined' : m.email ? `Invited · ${esc(m.email)}` : 'Not joined yet';
   updateOrOpen(`<div class="sheet-head"><h2>People in ${esc(g.name)}</h2></div>
-  ${note}
-  <button class="btn primary block" data-action="invite" data-gid="${gid}">${icon('link')} Share invite link</button>
-  <p class="muted small">Friends open it, tap their name (or join as someone new) and see the group on their phone. No app store, email optional.</p>
-  <form data-form="add-member" data-gid="${gid}" class="inline-form"><input name="name" placeholder="Add someone by name" maxlength="30" autocomplete="off"><button class="btn small">${icon('user-plus')} Add</button></form>
-  <p class="muted small">Add people now and split with them right away. They can claim their name from the invite link later.</p>
+  ${note}${dupNote(gid, true)}
+  <form data-form="add-member" data-gid="${gid}" class="add-person">
+    <input name="name" placeholder="Name" maxlength="30" autocomplete="off" autocapitalize="words" aria-label="Name">
+    <input name="email" type="email" placeholder="Email (optional)" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Email">
+    <button class="btn small primary">${icon('user-plus')} Add</button></form>
+  <p class="muted small">With an email, they see this group as soon as they sign in with it. Without one, send the invite link and they tap their name.</p>
+  <button class="btn block" data-action="invite" data-gid="${gid}">${icon('link')} Share invite link</button>
   <div class="list">${ms.map(m => `<div class="member-row">${avatar(m.name, { you: m.id === me, size: 'sm' })}
-    <span class="grow"><strong>${esc(m.id === me ? m.name + ' (you)' : m.name)}</strong><span class="muted small">${m.id === me ? 'You' : m.userId ? 'Joined' : 'Not joined yet'}${balTxt(m.id)}</span></span>
-    ${m.id !== me ? `<button class="icon-btn small" data-action="member-edit" data-id="${m.id}" aria-label="Rename ${esc(m.name)}">${icon('pencil')}</button>
+    <span class="grow"><strong>${esc(m.id === me ? m.name + ' (you)' : m.name)}</strong><span class="muted small">${status(m)}${balTxt(m.id)}</span></span>
+    ${m.id !== me ? `<button class="icon-btn small" data-action="member-edit" data-id="${m.id}" aria-label="Edit ${esc(m.name)}">${icon('pencil')}</button>
     <button class="icon-btn small danger-ghost" data-action="member-remove" data-id="${m.id}" aria-label="Remove ${esc(m.name)}">${icon('user-minus')}</button>` : ''}</div>`).join('')}</div>
   ${me ? `<button class="set-row danger" data-action="group-leave" data-gid="${gid}">${icon('log-out')}<span class="grow">Leave group</span></button>` : ''}`);
 }
 function updateOrOpen(html) { if (sheetOpen()) updateSheet(html); else openSheet(html); }
+
+/** "Avesh is here twice" with a one-tap fix. */
+function dupNote(gid, inSheet = false) {
+  const d = S.duplicatePeople(gid)[0];
+  if (!d) return '';
+  return `<div class="card note-warn">${icon('circle-alert')}<span class="grow"><b>${esc(d[0].name)}</b> is in this group twice.</span>
+    ${inSheet ? `<button class="btn small" data-action="member-merge" data-a="${d[1].id}" data-b="${d[0].id}">Make one</button>`
+      : `<button class="btn small" data-action="people" data-gid="${gid}">Fix</button>`}</div>`;
+}
+/** Which of two copies of a person stays: you, then whoever has joined, else `b` (the older one). */
+function mergeOrder(aId, bId) {
+  const a = S.state.members[aId], b = S.state.members[bId];
+  const me = S.myMemberId(a.groupId);
+  return a.id === me || (a.userId && !b.userId) ? { from: b, into: a } : { from: a, into: b };
+}
+
+function memberSheet(id) {
+  const m = S.state.members[id];
+  const others = S.groupMembers(m.groupId).filter(x => x.id !== id);
+  updateOrOpen(`<div class="sheet-head"><h2>${esc(m.name)}</h2></div>
+  <form data-form="member-save" data-id="${id}">
+    <label class="field">Name<input name="name" value="${esc(m.name)}" maxlength="30" required autocapitalize="words"></label>
+    ${m.userId ? `<p class="muted small">${icon('circle-check')} Has joined from their own phone.</p>`
+      : `<label class="field">Email (optional: they're added as soon as they sign in with it)<input name="email" type="email" value="${esc(m.email || '')}" autocapitalize="off" spellcheck="false"></label>`}
+    <button class="btn primary block" style="margin-top:12px">Save</button></form>
+  ${others.length ? `<h3>Added twice?</h3><p class="muted small">If ${esc(m.name)} is the same person as someone else here, make them one: all expenses move together.</p>
+  <form data-form="member-merge" data-id="${id}" class="inline-form"><select name="into" aria-label="Same person as">${others.map(o => `<option value="${o.id}">${esc(S.memberName(o.id))}</option>`).join('')}</select>
+    <button class="btn small">Same person</button></form>` : ''}
+  <div class="btn-row"><button class="btn ghost" data-action="people" data-gid="${m.groupId}">${icon('arrow-left')} Back</button>
+    <button class="btn danger-ghost" data-action="member-remove" data-id="${id}">${icon('user-minus')} Remove</button></div>`);
+}
+function mergePeople(aId, bId) {
+  const { from, into } = mergeOrder(aId, bId);
+  const gid = from.groupId;
+  if (!confirm(`Make ${from.name} and ${S.memberName(into.id)} one person?\n\nAll of ${from.name}'s expenses and payments move to ${S.memberName(into.id)}.${from.userId ? `\nThe account that joined as this ${from.name} loses access to the group.` : ''}`)) return;
+  const r = S.mergeMember(from.id, into.id);
+  if (r.error) return toast(r.error);
+  peopleSheet(gid);
+  toast('Done: one person now');
+}
 
 function friendSheet(key) {
   const f = S.friends().find(x => x.key === key);
@@ -414,7 +459,9 @@ function loginSheet(step = 'email', err = '', email = '') {
     <p class="muted">We'll email you a 6-digit code. No password.</p>
     <form data-form="login-email"><label class="field">Email<input name="email" type="email" required autocomplete="email" value="${esc(email)}"></label>
     ${err ? `<p class="err">${esc(err)}</p>` : ''}<button class="btn primary block" style="margin-top:14px">Send code</button></form>`
-    : `<div class="sheet-head"><h2>Enter the code</h2></div><p class="muted">Sent to <b>${esc(email)}</b>. Check spam if it's not there.</p>
+    : `<div class="sheet-head"><h2>Enter the code</h2></div>
+    ${step === 'merge' ? `<p>You already have an account with this email. Sign in to it: the groups on this phone come with you.</p>` : ''}
+    <p class="muted">Sent to <b>${esc(email)}</b>. Check spam if it's not there.</p>
     <form data-form="login-code" data-email="${esc(email)}" data-kind="${step}"><label class="field">Code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required></label>
     ${err ? `<p class="err">${esc(err)}</p>` : ''}<button class="btn primary block" style="margin-top:14px">Sign in</button></form>`);
 }
@@ -433,20 +480,31 @@ async function joinFlow(code) {
   if (!cloud.configured()) return toast('Sharing isn\'t set up in this copy of the app');
   openSheet(`<div class="welcome">${icon('users', 'xl ink')}<h2>Joining…</h2></div>`);
   try {
+    S.state.settings.pendingJoin = code; S.save();
     if (!cloud.user()) {
-      updateSheet(`<div class="welcome">${icon('users', 'xl ink')}<h2>You're invited</h2><p class="muted">Join in one tap; no email needed. You can add your email later to keep your account.</p></div>
-        <div class="btn-row stack"><button class="btn primary" data-action="join-anon" data-code="${esc(code)}">Join</button>
-        <button class="btn" data-action="login">${icon('mail')} I have an account (email)</button></div>`);
-      S.state.settings.pendingJoin = code; S.save();
+      // Sign in with email first: that keeps you the same person on every phone (no duplicates)
+      updateSheet(`<div class="welcome">${icon('users', 'xl ink')}<h2>You're invited</h2>
+        <p class="muted">Sign in with your email to join. We send a 6-digit code; no password. It keeps you the same person on every phone.</p></div>
+        <form data-form="login-email"><label class="field">Email<input name="email" type="email" required autocomplete="email" autocapitalize="off"></label>
+        <button class="btn primary block" style="margin-top:14px">Send code</button></form>`);
       return;
     }
+    await cloud.claimInvites();
     const pv = await cloud.preview(code);
-    if (!pv) { updateSheet('<h2>Link not valid</h2><p class="muted">Ask for a fresh invite link.</p>'); return; }
-    if (pv.joined) { closeSheet(); location.hash = '#/group/' + pv.id; return; }
-    const free = pv.members.filter(m => !m.claimed);
+    if (!pv) { delete S.state.settings.pendingJoin; S.save(); updateSheet('<h2>Link not valid</h2><p class="muted">Ask for a fresh invite link.</p>'); return; }
+    if (pv.joined) {
+      delete S.state.settings.pendingJoin; S.save();
+      await cloud.sync();
+      closeSheet(); location.hash = '#/group/' + pv.id; toast('You\'re in!'); return;
+    }
+    const free = pv.members.filter(m => !m.claimed && !m.reserved);
+    const guess = S.state.profile.name.trim().toLowerCase();
+    free.sort((a, b) => (b.name.trim().toLowerCase() === guess) - (a.name.trim().toLowerCase() === guess));
+    const newForm = `<form data-form="join-new" data-code="${esc(code)}" class="inline-form"><input name="name" placeholder="Your name" value="${esc(S.state.profile.name)}" maxlength="30" required aria-label="Your name"><button class="btn primary small">Join</button></form>`;
     updateSheet(`<div class="sheet-head"><h2>Join ${esc(pv.emoji || '')} ${esc(pv.name)}</h2></div>
-      ${free.length ? `<p class="muted">Which one is you?</p><div class="list">${free.map(m => `<button class="row-card" data-action="join-as" data-code="${esc(code)}" data-id="${m.id}">${avatar(m.name)}<span class="grow"><strong>${esc(m.name)}</strong></span>${icon('chevron-right')}</button>`).join('')}</div><h3>Not in the list?</h3>` : ''}
-      <form data-form="join-new" data-code="${esc(code)}" class="inline-form"><input name="name" placeholder="Your name" value="${esc(S.state.profile.name)}" maxlength="30" required><button class="btn primary small">Join</button></form>`);
+      ${free.length ? `<p>Tap your name</p><div class="list">${free.map(m => `<button class="row-card" data-action="join-as" data-code="${esc(code)}" data-id="${m.id}">${avatar(m.name)}<span class="grow"><strong>${esc(m.name)}</strong></span><span class="btn small primary">That's me</span></button>`).join('')}</div>
+        <details class="join-other"><summary class="muted">I'm not in this list</summary>${newForm}</details>`
+      : `<p class="muted">Your name, as friends know you</p>${newForm}`}`);
   } catch (e) { updateSheet(`<h2>Couldn't join</h2><p class="err">${esc(e.message)}</p>`); }
 }
 
@@ -518,17 +576,8 @@ const actions = {
     location.hash = '#/groups';
     undoBar(`You left ${g.name}`, () => { S.restoreMember(S.myMemberId(gid)); location.hash = `#/group/${gid}`; });
   },
-  'member-edit': el => {
-    const m = S.state.members[el.dataset.id];
-    const name = prompt('Name', m.name);
-    if (name === null) return;
-    if (!name.trim()) {
-      if (!confirm(`Remove ${m.name} from the group?`)) return;
-      const r = S.removeMember(m.id);
-      if (r.error) return toast(r.error);
-    } else S.updateMember(m.id, { name: name.trim().slice(0, 30) });
-    peopleSheet(m.groupId);
-  },
+  'member-edit': el => memberSheet(el.dataset.id),
+  'member-merge': el => mergePeople(el.dataset.a, el.dataset.b),
   'export-csv': el => download(`${S.state.groups[el.dataset.gid].name}.csv`, exportGroupCsv(el.dataset.gid), 'text/csv'),
   'delete-group': el => {
     const gid = el.dataset.gid;
@@ -555,9 +604,6 @@ const actions = {
     try { await cloud.deleteAccount(); toast('Account deleted'); onboarding(); } catch (e) { toast(e.message); }
   },
   'add-email': () => updateOrOpen(`<div class="sheet-head"><h2>Add your email</h2></div><form data-form="add-email"><label class="field">Email<input name="email" type="email" required></label><button class="btn primary block" style="margin-top:14px">Send code</button></form>`),
-  'join-anon': async el => {
-    try { await cloud.joinWithoutEmail(); await joinFlow(el.dataset.code); } catch (e) { toast(e.message); }
-  },
   'join-as': async el => joinDo(el.dataset.code, el.dataset.id, null),
 };
 async function joinDo(code, memberId, name) {
@@ -613,18 +659,23 @@ const forms = {
     if (S.state.settings.pendingJoin) joinFlow(S.state.settings.pendingJoin);
   },
   'new-group': (f, data) => {
-    const people = String(data.get('people') || '').split(/[,\n]+/).map(s => s.trim()).filter(Boolean);
+    const people = S.parsePeople(data.get('people')).filter(p => p.name.toLowerCase() !== S.myName().toLowerCase() || p.email);
     const g = S.createGroup({ name: data.get('name'), emoji: data.get('emoji').trim(), currency: data.get('currency'), people });
     closeSheet();
     location.hash = '#/group/' + g.id;
   },
   'add-member': (f, data) => {
-    const n = data.get('name').trim();
-    if (!n) return;
-    if (S.groupMembers(f.dataset.gid).some(m => m.name.toLowerCase() === n.toLowerCase())) return toast(`${n} is already in the group`);
-    S.addMember(f.dataset.gid, n);
+    const rawEmail = String(data.get('email') || '').trim();
+    const email = S.cleanEmail(rawEmail);
+    if (rawEmail && !email) return toast('That email doesn\'t look right');
+    const n = data.get('name').trim() || (email ? S.nameFromEmail(email) : '');
+    if (!n) return toast('Type a name (and an email if you have it)');
+    const ms = S.groupMembers(f.dataset.gid);
+    if (email && ms.some(m => m.email === email)) return toast(`${email} is already in the group`);
+    if (ms.some(m => m.name.toLowerCase() === n.toLowerCase())) return toast(`${n} is already in the group. Use a different name, like "${n} B"`);
+    S.addMember(f.dataset.gid, n, email);
     peopleSheet(f.dataset.gid);
-    toast(`${n} added`);
+    toast(email ? `${n} added. They'll see the group when they sign in with ${email}` : `${n} added`);
     setTimeout(() => document.querySelector('[data-form="add-member"] input')?.focus(), 50);
   },
   'login-email': async (f, data) => {
@@ -633,17 +684,42 @@ const forms = {
   },
   'login-code': async (f, data) => {
     const email = f.dataset.email;
+    const btn = f.querySelector('button'); if (btn) btn.disabled = true;
     try {
       if (f.dataset.kind === 'email_change') await cloud.verifyAddEmail(email, data.get('code'));
       else await cloud.verifyCode(email, data.get('code'));
-      closeSheet(); toast('Signed in');
+      let merged = 0;
+      if (f.dataset.kind === 'merge') merged = await cloud.finishMerge();
+      closeSheet();
+      toast(f.dataset.kind === 'email_change' ? 'Email added' : f.dataset.kind === 'merge' ? `Signed in. Your groups are all here${merged ? ' (and duplicates merged)' : ''}` : 'Signed in');
       if (S.state.settings.pendingJoin) joinFlow(S.state.settings.pendingJoin);
     } catch (e) { loginSheet(f.dataset.kind, e.message, email); }
   },
   'add-email': async (f, data) => {
-    const email = data.get('email').trim();
-    try { await cloud.addEmail(email); loginSheet('email_change', '', email); } catch (e) { toast(e.message); }
+    const email = data.get('email').trim().toLowerCase();
+    try { await cloud.addEmail(email); loginSheet('email_change', '', email); } catch (e) {
+      if (e.code !== 'exists') return toast(e.message);
+      try { await cloud.startMerge(email); loginSheet('merge', '', email); } catch (e2) { toast(e2.message); }
+    }
   },
+  'member-save': (f, data) => {
+    const m = S.state.members[f.dataset.id];
+    const name = data.get('name').trim().slice(0, 30);
+    if (!name) return toast('Type a name');
+    if (S.groupMembers(m.groupId).some(x => x.id !== m.id && x.name.toLowerCase() === name.toLowerCase())) return toast(`${name} is already in the group. Same person? Use "Same person" below.`);
+    const patch = { name };
+    if (!m.userId && data.has('email')) {
+      const raw = String(data.get('email') || '').trim();
+      const email = S.cleanEmail(raw);
+      if (raw && !email) return toast('That email doesn\'t look right');
+      if (email && S.groupMembers(m.groupId).some(x => x.id !== m.id && x.email === email)) return toast(`${email} is already in the group`);
+      patch.email = email;
+    }
+    S.updateMember(m.id, patch);
+    peopleSheet(m.groupId);
+    toast('Saved');
+  },
+  'member-merge': (f, data) => mergePeople(f.dataset.id, data.get('into')),
   'join-new': (f, data) => joinDo(f.dataset.code, null, data.get('name').trim()),
 };
 

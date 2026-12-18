@@ -27,8 +27,8 @@ export const cloud = {
   status: () => status,
   error: () => errorMsg,
   onChange: fn => changeFns.add(fn),
-  init, sendCode, verifyCode, joinWithoutEmail, addEmail, verifyAddEmail, signOut, deleteAccount,
-  sync, queue, invoke, preview, join, resetInvite, newCaptureToken, stopCapture, inviteCode,
+  init, sendCode, verifyCode, addEmail, verifyAddEmail, startMerge, finishMerge, signOut, deleteAccount,
+  sync, queue, invoke, preview, join, claimInvites, resetInvite, newCaptureToken, stopCapture, inviteCode,
 };
 
 async function init() {
@@ -61,31 +61,61 @@ function setUser(u) {
     }
     S.save();
   }
-  if (before !== u?.id) { emit(); if (u) sync(); }
+  emit();  // also when the same account changes (e.g. an email was added)
+  if (u && before !== u.id) sync();
 }
 
 /* ------------------------------ Sign in ------------------------------ */
 
-async function sendCode(email) {
-  const { error } = await db.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
+async function sendCode(email, { create = true } = {}) {
+  const { error } = await db.auth.signInWithOtp({ email, options: { shouldCreateUser: create } });
   if (error) throw new Error(friendly(error));
 }
 async function verifyCode(email, code) {
   const { error } = await db.auth.verifyOtp({ email, token: String(code).trim(), type: 'email' });
   if (error) throw new Error(friendly(error));
 }
-/** Join a group without an email (Supabase "anonymous sign-in"); an email can be added later to keep the account. */
-async function joinWithoutEmail() {
-  const { error } = await db.auth.signInAnonymously();
-  if (error) throw new Error(/anonymous/i.test(error.message) ? 'Joining without email is switched off. Use your email instead.' : friendly(error));
-}
+/** Guest account (joined without email in an older version): attach an email to keep it.
+ *  Throws an error with code 'exists' when that email already has its own account (then use startMerge). */
 async function addEmail(email) {
   const { error } = await db.auth.updateUser({ email });
-  if (error) throw new Error(friendly(error));
+  if (!error) return;
+  if (error.code === 'email_exists' || /already (been )?(registered|exists)|already in use/i.test(error.message)) {
+    throw Object.assign(new Error('You already have an account with this email'), { code: 'exists' });
+  }
+  throw new Error(friendly(error));
 }
 async function verifyAddEmail(email, code) {
   const { error } = await db.auth.verifyOtp({ email, token: String(code).trim(), type: 'email_change' });
   if (error) throw new Error(friendly(error));
+  await db.auth.refreshSession().catch(() => {});
+  sync();
+}
+/** The email already has an account: sign in to it and bring this phone's guest account along.
+ *  Step 1: send everything up, get a one-time ticket, email a sign-in code. */
+async function startMerge(email) {
+  await sync();
+  const { data, error } = await db.rpc('start_merge');
+  if (error) throw new Error(friendly(error));
+  S.state.settings.mergeTicket = data;
+  S.save();
+  await sendCode(email, { create: false });
+}
+/** Step 2 (after the code was entered): move the guest's groups into this account, then merge
+ *  the two names in groups both accounts were in. Returns how many names were merged. */
+async function finishMerge() {
+  const ticket = S.state.settings.mergeTicket;
+  if (!ticket || !user || user.is_anonymous) return 0;
+  const { data, error } = await db.rpc('finish_merge', { ticket });
+  delete S.state.settings.mergeTicket;
+  S.save();
+  if (error) throw new Error(friendly(error));
+  while (running) await new Promise(r => setTimeout(r, 150));
+  S.state.cloud.cursor = null;
+  await sync();
+  let n = 0;
+  for (const p of data || []) if (S.state.members[p.from] && S.state.members[p.into] && S.mergeMember(p.from, p.into).ok) n++;
+  return n;
 }
 async function signOut() {
   await sync();
@@ -118,6 +148,14 @@ async function preview(code) {
   const { data, error } = await db.rpc('group_preview', { invite: code });
   if (error) throw new Error(friendly(error));
   return data;
+}
+/** Signed in with an email someone added you with: you're put in those groups. Returns how many. */
+async function claimInvites() {
+  if (!db || !user || user.is_anonymous) return 0;
+  const { data, error } = await db.rpc('claim_invites');
+  if (error) { console.warn('claim_invites', error.message); return 0; }  // e.g. database not updated yet
+  if (data > 0) S.state.cloud.cursor = null;  // fetch those groups in full
+  return data || 0;
 }
 async function join(code, memberId, name) {
   const { data, error } = await db.rpc('join_group', { invite: code, member: memberId || null, display_name: name || null });
@@ -167,6 +205,7 @@ async function sync() {
   running = true; status = 'syncing'; emit();
   try {
     await push();
+    await claimInvites();
     const changed = await pull();
     await takeInbox();
     status = 'idle'; errorMsg = '';
@@ -186,13 +225,26 @@ async function sync() {
 
 const rowOf = {
   group: g => ({ id: g.id, kind: g.kind, name: g.name, emoji: g.emoji || '', currency: g.currency, simplify: g.simplify !== false, deleted: !!g.deleted, created_by: user.id }),
-  member: m => ({ id: m.id, group_id: m.groupId, name: m.name, user_id: m.userId || null, upi: m.upi || '', left_group: !!m.left, deleted: !!m.deleted }),
+  member: m => ({ id: m.id, group_id: m.groupId, name: m.name, user_id: m.userId || null, upi: m.upi || '', email: m.email || '', left_group: !!m.left, deleted: !!m.deleted }),
   entry: e => { const { log, ...rest } = e; return { id: e.id, group_id: e.groupId, data: { ...rest, log: (log || []).slice(-12) }, deleted: !!e.deleted, edited_at: e.updatedAt }; },
 };
 const TABLE = { group: 'groups', member: 'members', entry: 'entries' };
 const SOURCE = { group: 'groups', member: 'members', entry: 'entries' };
 
+/** You in groups made on this phone must be linked to your account, or the server won't take their expenses.
+ *  (Older versions forgot this for groups made while signed in.) Fix it and send those expenses again. */
+function linkMe() {
+  for (const [gid, mid] of Object.entries(S.state.me)) {
+    const m = S.state.members[mid];
+    if (!m || m.userId || m.deleted) continue;
+    m.userId = user.id;
+    S.markDirty('member', mid);
+    for (const e of Object.values(S.state.entries)) if (e.groupId === gid) S.markDirty('entry', e.id);
+  }
+}
+
 async function push() {
+  linkMe();
   const started = Date.now();
   const dirty = { ...S.state.dirty };
   for (const kind of ['group', 'member', 'entry']) {           // order matters: a group before its people and expenses
@@ -251,9 +303,9 @@ function apply(table, r) {
   if (table === 'members') {
     if (r.user_id === user.id && !r.deleted) S.state.me[r.group_id] = r.id;
     if (S.state.dirty[`member|${r.id}`]) return false;
-    const m = { id: r.id, groupId: r.group_id, name: r.name, userId: r.user_id, upi: r.upi, left: r.left_group, deleted: r.deleted, updatedAt: Date.parse(r.updated_at) };
+    const m = { id: r.id, groupId: r.group_id, name: r.name, email: r.email || '', userId: r.user_id, upi: r.upi, left: r.left_group, deleted: r.deleted, updatedAt: Date.parse(r.updated_at) };
     const old = S.state.members[r.id];
-    if (old && old.name === m.name && old.userId === m.userId && old.upi === m.upi && old.left === m.left && !!old.deleted === m.deleted) return false;
+    if (old && old.name === m.name && (old.email || '') === m.email && old.userId === m.userId && old.upi === m.upi && old.left === m.left && !!old.deleted === m.deleted) return false;
     S.state.members[r.id] = m;
     return true;
   }

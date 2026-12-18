@@ -10,7 +10,7 @@ Split expenses with friends **and** track your own spending, in one app, with as
 - **Settle up with UPI:** "Pay ₹550 with UPI" opens GPay/PhonePe/Paytm with the amount filled in. "Remind on WhatsApp" writes the awkward message for you.
 - **My spending = only my share:** paying ₹4,000 for a dinner of four counts ₹1,000.
 - **Trust:** tap any balance to see the expenses behind it; simplify debts on/off per group; deletes can be undone and restored.
-- **No limits, no ads.** Friends can join from a link without an email. Import from Splitwise; export CSV.
+- **No limits, no ads.** Add friends by name or email; they join from a link with a 6-digit email code (no password, no app store). Import from Splitwise; export CSV.
 
 Plain HTML/CSS/JS (ES modules), no build step. Supabase for accounts and sharing. Works offline.
 
@@ -22,7 +22,7 @@ Open http://127.0.0.1:8765. Without the cloud set up it runs on the device only 
 
 ## Set up the cloud (once, ~15 minutes)
 1. **Supabase:** create a new project (free tier). SQL Editor → paste `supabase/schema.sql` → Run.
-2. **Auth → Sign In / Providers:** Email on; **Allow anonymous sign-ins** on (lets friends join from a link without an email).
+2. **Auth → Sign In / Providers:** Email on; **Allow anonymous sign-ins** off (everyone joins with an email code, so nobody ends up in a group twice).
    Email templates "Confirm signup", "Magic Link" and "Change Email Address": paste `supabase/email-code.html` (shows the code with `{{ .Token }}`; the app signs in with a 6-digit code).
    SMTP: same Gmail app-password setup as the workout app (Supabase's built-in email is limited to 2/hour).
 3. **Settings → API:** copy the Project URL and the publishable key into `js/config.js`.
@@ -35,8 +35,8 @@ Open http://127.0.0.1:8765. Without the cloud set up it runs on the device only 
 
 ## Tests
 ```sh
-npm test             # money maths, parser, store, importer, AI mapping, Edge Functions (48 tests)
-npm run test:db      # schema.sql on a local Postgres as three users (47 checks) (needs a Postgres on 127.0.0.1:54329)
+npm test             # money maths, parser, store, importer, AI mapping, Edge Functions (51 tests)
+npm run test:db      # schema.sql on a local Postgres as three users (69 checks) (needs a Postgres on 127.0.0.1:54329)
 npm start & npm run test:ui   # clicks through the whole app in headless Chrome, screenshots in tests/ui/shots
 ```
 

@@ -3,7 +3,7 @@
 //
 // Shape:
 //   groups  { id: { id, kind: 'group'|'direct'|'personal', name, emoji, currency, simplify, createdAt, updatedAt, deleted } }
-//   members { id: { id, groupId, name, userId, upi, left, updatedAt } }
+//   members { id: { id, groupId, name, email, userId, upi, left, deleted, updatedAt } }   email = invited by email (they join by signing in with it)
 //   entries { id: { id, groupId, type: 'expense'|'payment', desc, category, date, amount, currency, rate,
 //                   paidBy, owed, split, note, source, createdBy, createdAt, updatedAt, updatedBy, deleted, log } }
 //   me      { groupId: memberId }   which member is you in each group (on this device)
@@ -40,6 +40,7 @@ export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xx
 const now = () => Date.now();
 /** Mark a row as changed here so cloud.js sends it. */
 function touch(kind, id) { state.dirty[`${kind}|${id}`] = now(); }
+export const markDirty = touch;
 
 /* ------------------------------ Groups & people ------------------------------ */
 
@@ -64,7 +65,8 @@ function lastActivity(gid) {
 }
 
 function newMember(groupId, name, extra = {}) {
-  const m = { id: uid(), groupId, name: String(name).trim().slice(0, 30) || 'Friend', userId: null, upi: '', left: false, updatedAt: now(), ...extra };
+  const email = cleanEmail(extra.email);
+  const m = { id: uid(), groupId, name: String(name || '').trim().slice(0, 30) || nameFromEmail(email), userId: null, upi: '', left: false, updatedAt: now(), ...extra, email };
   state.members[m.id] = m;
   touch('member', m.id);
   return m;
@@ -74,9 +76,14 @@ export function createGroup({ name, emoji = '', currency = 'INR', kind = 'group'
   const g = { id: uid(), kind, name: String(name).trim().slice(0, 40) || 'Group', emoji, currency, simplify: true, createdAt: now(), updatedAt: now(), deleted: false };
   state.groups[g.id] = g;
   touch('group', g.id);
-  const me = newMember(g.id, myName(), { upi: state.profile.upi || '', userId: state.userId || null });
+  const me = newMember(g.id, myName(), { upi: state.profile.upi || '', userId: state.cloud?.userId || null });
   state.me[g.id] = me.id;
-  for (const p of people) if (String(p).trim()) newMember(g.id, p);
+  for (const p of people) {
+    const { name, email } = typeof p === 'string' ? { name: p } : p;
+    if (!String(name || '').trim() && !email) continue;
+    const taken = groupMembers(g.id).some(m => (email && m.email === cleanEmail(email)) || (!email && norm(m.name) === norm(name)));
+    if (!taken) newMember(g.id, name, { email });  // typed twice → once
+  }
   save();
   return g;
 }
@@ -87,7 +94,73 @@ export function updateGroup(gid, patch) {
   save();
 }
 
-export function addMember(gid, name) { const m = newMember(gid, name); save(); return m; }
+export function addMember(gid, name, email = '') { const m = newMember(gid, name, { email }); save(); return m; }
+
+/* People typed as "Rahul, avesh@gmail.com, Neha Gupta <neha@x.in>" → [{ name, email }] */
+const EMAIL = /[^\s<>(),;:]+@[^\s<>(),;:]+\.[a-z]{2,}/i;
+export const cleanEmail = e => (EMAIL.test(String(e || '')) ? String(e).match(EMAIL)[0].toLowerCase() : '');
+export function nameFromEmail(email) {
+  const local = String(email || '').split('@')[0].split('+')[0].replace(/\d+/g, ' ');
+  const n = local.split(/[._\-\s]+/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+  return n.slice(0, 30) || 'Friend';
+}
+export function parsePeople(text) {
+  const out = [];
+  for (const raw of String(text || '').split(/[,;\n]+/)) {
+    const email = cleanEmail(raw);
+    const name = (email ? raw.replace(EMAIL, '') : raw).replace(/[<>()"]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!name && !email) continue;
+    const p = { name: name || nameFromEmail(email), email };
+    if (!out.some(o => (email && o.email === email) || norm(o.name) === norm(p.name))) out.push(p);
+  }
+  return out;
+}
+/** Two people in the same group with the same name (usually someone added twice). [[a, b], …] */
+export function duplicatePeople(gid) {
+  const seen = new Map(), out = [];
+  for (const m of groupMembers(gid)) {
+    const k = norm(m.name);
+    if (seen.has(k)) out.push([seen.get(k), m]); else seen.set(k, m);
+  }
+  return out;
+}
+
+/** "Same person": move everything of `fromId` onto `intoId` (same group) and drop `fromId`. */
+export function mergeMember(fromId, intoId) {
+  const a = state.members[fromId], b = state.members[intoId];
+  if (!a || !b || a.groupId !== b.groupId || fromId === intoId) return { error: 'Pick someone else in this group' };
+  if (state.me[a.groupId] === fromId) return { error: 'You can\'t merge yourself into someone else' };
+  const add = o => { if (!o || !(fromId in o)) return o; const r = { ...o }; r[intoId] = (r[intoId] || 0) + r[fromId]; delete r[fromId]; return r; };
+  for (const e of Object.values(state.entries)) {
+    if (e.groupId !== a.groupId) continue;
+    const before = JSON.stringify(e);
+    const both = !!(e.owed?.[fromId] && e.owed?.[intoId]);
+    e.paidBy = add(e.paidBy); e.owed = add(e.owed);
+    if (e.split) {
+      const sp = { ...e.split, parts: add(e.split.parts) };
+      if (sp.items) sp.items = sp.items.map(it => ({ ...it, members: [...new Set((it.members || []).map(x => (x === fromId ? intoId : x)))] }));
+      // Split equally / by items between "both" copies: it was meant as one person, so share it again without the copy
+      if (both && (sp.mode === 'equal' || sp.mode === 'items')) {
+        if (sp.mode === 'equal') sp.parts[intoId] = 1;
+        const r = computeOwed(e.amount, sp);
+        if (!r.error) e.owed = convert(r.owed, e.rate || 1);
+      }
+      e.split = sp;
+    }
+    for (const k of ['createdBy', 'updatedBy']) if (e[k] === fromId) e[k] = intoId;
+    if (e.log) e.log = e.log.map(l => (l.by === fromId ? { ...l, by: intoId } : l));
+    const ids = [...Object.keys(e.paidBy || {}), ...Object.keys(e.owed || {})];
+    if (e.type === 'payment' && ids.every(id => id === intoId)) e.deleted = true;  // a payment between the two copies
+    if (JSON.stringify(e) !== before) { e.updatedAt = now(); touch('entry', e.id); }
+  }
+  if (!b.upi && a.upi) b.upi = a.upi;
+  if (!b.email && !b.userId && a.email && !a.userId) b.email = a.email;
+  b.updatedAt = now(); touch('member', b.id);
+  Object.assign(a, { deleted: true, updatedAt: now() });
+  touch('member', a.id);
+  save();
+  return { ok: true };
+}
 
 export function updateMember(id, patch) {
   Object.assign(state.members[id], patch, { updatedAt: now() });

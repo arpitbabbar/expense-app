@@ -173,6 +173,82 @@ end $$;
 reset role;
 select pg_temp.check((select name from public.groups where id = '33333333-0000-0000-0000-000000000000') = 'Flat 302', 'group unchanged by stranger');
 
+-- Invite by email, no duplicate people, moving a guest account into an email account
+reset role;
+insert into auth.users (id, email, email_confirmed_at, is_anonymous) values
+  ('dddddddd-0000-0000-0000-000000000004', 'Avesh@Example.com', now(), false),
+  ('ffffffff-0000-0000-0000-000000000006', 'frank@example.com', now(), false),
+  ('eeeeeeee-0000-0000-0000-000000000005', null, null, true),
+  ('99999999-0000-0000-0000-000000000009', 'nobody@example.com', null, false);
+update auth.users set email = 'arpit@example.com', email_confirmed_at = now() where id = :A;
+select code as flat_code from public.groups where id = '33333333-0000-0000-0000-000000000000' \gset
+set role authenticated;
+select pg_temp.act(:A);
+insert into public.members (id, group_id, name, email) values ('b0000000-0000-0000-0000-000000000003', '33333333-0000-0000-0000-000000000000', 'Avesh', ' Avesh@Example.COM ');
+select pg_temp.check((select email from public.members where id = 'b0000000-0000-0000-0000-000000000003') = 'avesh@example.com', 'emails are stored lower case');
+select pg_temp.act('ffffffff-0000-0000-0000-000000000006');
+select pg_temp.check((select bool_and((m->>'reserved')::boolean) from jsonb_array_elements(public.group_preview(:'flat_code') -> 'members') m where m->>'name' = 'Avesh'), 'preview: Avesh is kept for his email');
+select pg_temp.check(public.group_preview(:'flat_code')::text not like '%example.com%', 'preview never shows emails');
+do $$ declare c text; begin
+  reset role; select code into c from public.groups where id = '33333333-0000-0000-0000-000000000000'; set role authenticated;
+  perform public.join_group(c, 'b0000000-0000-0000-0000-000000000003');
+  raise exception 'FAILED: took a name invited for another email';
+exception when raise_exception then if sqlerrm like 'FAILED%' then raise; end if; raise notice 'ok: invited name kept (%)', sqlerrm;
+end $$;
+do $$ declare c text; begin
+  reset role; select code into c from public.groups where id = '33333333-0000-0000-0000-000000000000'; set role authenticated;
+  perform public.join_group(c, null, 'avesh');
+  raise exception 'FAILED: typed an invited name';
+exception when raise_exception then if sqlerrm like 'FAILED%' then raise; end if; raise notice 'ok: typing an invited name refused (%)', sqlerrm;
+end $$;
+select public.join_group(:'flat_code', null, ' karan ');
+select pg_temp.check((select user_id from public.members where id = 'b0000000-0000-0000-0000-000000000002') = 'ffffffff-0000-0000-0000-000000000006'
+  and (select count(*) from public.members where group_id = '33333333-0000-0000-0000-000000000000') = 3, 'typing a name that is there claims it, no duplicate');
+select pg_temp.act('99999999-0000-0000-0000-000000000009');
+do $$ declare c text; begin
+  reset role; select code into c from public.groups where id = '33333333-0000-0000-0000-000000000000'; set role authenticated;
+  perform public.join_group(c, null, 'Karan');
+  raise exception 'FAILED: second Karan';
+exception when raise_exception then if sqlerrm like 'FAILED%' then raise; end if; raise notice 'ok: name of someone who joined refused (%)', sqlerrm;
+end $$;
+select pg_temp.check(public.claim_invites() = 0, 'unverified email claims nothing');
+select pg_temp.act('dddddddd-0000-0000-0000-000000000004');
+select pg_temp.check(not public.is_member('33333333-0000-0000-0000-000000000000'), 'Avesh not in yet');
+select pg_temp.check(public.claim_invites() = 1, 'Avesh signs in: added to the group he was invited to');
+select pg_temp.check(public.is_member('33333333-0000-0000-0000-000000000000')
+  and (select user_id from public.members where id = 'b0000000-0000-0000-0000-000000000003') = 'dddddddd-0000-0000-0000-000000000004', '…as the Avesh that was added');
+select pg_temp.check(public.claim_invites() = 0, 'claiming again does nothing');
+select pg_temp.check((select count(*) from public.members where group_id = '33333333-0000-0000-0000-000000000000') = 3, 'still no duplicates');
+
+-- A guest (joined without email) on Arpit's phone, in Flat 302 and in a trip of its own
+select pg_temp.act('eeeeeeee-0000-0000-0000-000000000005');
+select public.join_group(:'flat_code', null, 'Arpit (phone 2)');
+insert into public.groups (id, kind, name, created_by) values ('44444444-0000-0000-0000-000000000000', 'group', 'Manali', 'eeeeeeee-0000-0000-0000-000000000005');
+insert into public.members (id, group_id, name, user_id) values ('c0000000-0000-0000-0000-000000000001', '44444444-0000-0000-0000-000000000000', 'Arpit', 'eeeeeeee-0000-0000-0000-000000000005');
+select public.start_merge() as ticket \gset
+select pg_temp.act(:A);
+do $$ begin
+  perform public.start_merge();
+  raise exception 'FAILED: email account handed out a ticket';
+exception when raise_exception then if sqlerrm like 'FAILED%' then raise; end if; raise notice 'ok: only guests can be moved';
+end $$;
+select pg_temp.check(public.finish_merge('wrong') = '[]'::jsonb, 'wrong ticket does nothing');
+select public.finish_merge(:'ticket') as pairs \gset
+select pg_temp.check(jsonb_array_length(:'pairs'::jsonb) = 1 and (:'pairs'::jsonb -> 0 ->> 'into') = 'b0000000-0000-0000-0000-000000000001', 'both were in Flat 302: app is told to merge the two names');
+select pg_temp.check(public.is_member('44444444-0000-0000-0000-000000000000') and public.created_group('44444444-0000-0000-0000-000000000000'), 'guest''s own trip moved to Arpit');
+select pg_temp.check(public.finish_merge(:'ticket') = '[]'::jsonb, 'ticket works once');
+reset role;
+select pg_temp.check(not exists (select 1 from auth.users where id = 'eeeeeeee-0000-0000-0000-000000000005'), 'guest account deleted');
+select pg_temp.check((select user_id from public.members where name = 'Arpit (phone 2)') is null, 'guest''s copy in Flat 302 unlinked');
+select pg_temp.check((select count(*) from public.members where group_id = '33333333-0000-0000-0000-000000000000' and user_id = :A) = 1, 'Arpit is in Flat 302 once');
+set role authenticated;
+select pg_temp.act(:A);
+update public.groups set created_by = 'ffffffff-0000-0000-0000-000000000006' where id = '44444444-0000-0000-0000-000000000000';
+update public.members set user_id = 'ffffffff-0000-0000-0000-000000000006' where id = 'c0000000-0000-0000-0000-000000000001';
+reset role;
+select pg_temp.check((select created_by from public.groups where id = '44444444-0000-0000-0000-000000000000') = :A
+  and (select user_id from public.members where id = 'c0000000-0000-0000-0000-000000000001') = :A, 'app users still cannot move groups or people between accounts');
+
 -- AI usage counter: only the server (service role) may call it
 set role authenticated;
 select pg_temp.act(:A);

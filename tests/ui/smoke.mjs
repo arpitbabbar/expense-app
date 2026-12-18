@@ -150,7 +150,7 @@ try {
     await b.goto(URL + '#/groups');
     await b.click('[data-action=open-group]');
     await b.click('.g-summary [data-action=people]');
-    await b.type('[data-form=add-member] input', 'Kabir');
+    await b.type('[data-form=add-member] [name=name]', 'Kabir');
     await b.submit('[data-form=add-member]');
     assert.match(await b.text('#sheet, .sheet, body'), /Kabir/);
     await shot('17-people');
@@ -162,6 +162,37 @@ try {
     await sleep(300);
     assert.match(await b.text('body'), /Settle up first/);
     await shot('18-people-owes');
+    // add by email only → name from the email
+    await b.type('[data-form=add-member] [name=email]', 'avesh.k@gmail.com');
+    await b.submit('[data-form=add-member]');
+    assert.match(await b.text('body'), /Avesh K[\s\S]*Invited · avesh\.k@gmail\.com/);
+    // added twice → warning → "Make one"
+    await b.type('[data-form=add-member] [name=name]', 'Avesh K');
+    await b.submit('[data-form=add-member]');
+    assert.match(await b.text('#toast, body'), /already in the group/);
+    await shot('19-people-email');
+    await b.click('[data-action=modal-close]');
+  });
+
+  await step('same person twice: warning on the group, one tap to merge', async () => {
+    await b.goto(URL + '#/groups');
+    await b.click('[data-action=open-group]');
+    const gid = (await b.eval('location.hash')).split('/')[2];
+    await b.eval(`import('./js/store.js').then(S => S.addMember('${gid}', 'rahul sharma'))`);
+    await sleep(300);
+    assert.match(await b.text('#app'), /Rahul Sharma is in this group twice/);
+    await shot('20-dup-warning');
+    await b.click('.g-summary .note-warn [data-action=people]');
+    await b.eval('window.confirm = () => true');
+    await b.click('#modal-body .note-warn [data-action=member-merge]');
+    await sleep(300);
+    assert.doesNotMatch(await b.text('#modal-body'), /twice/);
+    assert.equal((await b.text('#modal-body')).match(/Rahul Sharma/gi).join(), 'Rahul Sharma', 'the original name stays');
+    // edit sheet: rename + email, "Same person" form present
+    await b.eval(`[...document.querySelectorAll('[data-action=member-edit]')][0].click()`);
+    await sleep(200);
+    assert.match(await b.text('#modal-body'), /Added twice\?/i);
+    await shot('21-member-sheet');
     await b.click('[data-action=modal-close]');
   });
 

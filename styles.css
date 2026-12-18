@@ -154,13 +154,19 @@ header.sec-head { margin-top: 0; }
 .field { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; font-size: 0.8rem; color: var(--muted); font-weight: 600; }
 .field.inline { flex-direction: row; align-items: center; gap: 8px; }
 .field.inline input { width: 110px; }
-.field input, .field select, .field textarea, .desc-input, .inline-form input, .name-row input {
+.field input, .field select, .field textarea, .desc-input, .inline-form input, .inline-form select, .name-row input, .add-person input {
   font: inherit; font-size: 16px; font-weight: 500; color: var(--text); background: var(--surface-2);
   border: 1px solid transparent; border-radius: 12px; padding: 12px 14px; width: 100%;
 }
-.field input:focus, .field select:focus, .field textarea:focus, .desc-input:focus, .inline-form input:focus, .name-row input:focus, .num:focus, .item input:focus { outline: none; border-color: var(--accent-ink); }
+.field input:focus, .field select:focus, .field textarea:focus, .desc-input:focus, .inline-form input:focus, .inline-form select:focus, .name-row input:focus, .add-person input:focus, .num:focus, .item input:focus { outline: none; border-color: var(--accent-ink); }
 .field textarea { resize: vertical; }
 .inline-form { display: flex; gap: 8px; margin-top: 10px; }
+.inline-form select, .inline-form input { min-width: 0; flex: 1; }
+.inline-form .btn { flex: none; }
+.add-person { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 4px; }
+@media (max-width: 420px) { .add-person { grid-template-columns: 1fr auto; } .add-person [name=email] { grid-column: 1; grid-row: 2; } .add-person .btn { grid-row: 1 / span 2; grid-column: 2; } }
+.join-other { margin-top: 14px; }
+.join-other summary { cursor: pointer; padding: 6px 0; }
 .name-row { display: flex; gap: 8px; margin-bottom: 4px; }
 .name-row .emoji-input { width: 58px; text-align: center; padding: 12px 4px; flex: none; }
 

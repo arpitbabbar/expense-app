@@ -128,3 +128,45 @@ test('people: add, remove (blocked while owing), undo, leave', () => {
   S.restoreMember(me);
   assert.ok(S.liveGroups('group').some(x => x.id === g.id));
 });
+
+test('people by email: "Rahul, avesh@gmail.com, Neha <neha@x.in>"', () => {
+  assert.deepEqual(S.parsePeople('Rahul, avesh@gmail.com,\nNeha Gupta <Neha.G@x.in>; rahul, avesh.babbar+trip@gmail.com'), [
+    { name: 'Rahul', email: '' }, { name: 'Avesh', email: 'avesh@gmail.com' },
+    { name: 'Neha Gupta', email: 'neha.g@x.in' }, { name: 'Avesh Babbar', email: 'avesh.babbar+trip@gmail.com' }]);
+  const g = S.createGroup({ name: 'Flat', people: S.parsePeople('Karan, avesh@gmail.com') });
+  const avesh = S.groupMembers(g.id).find(m => m.name === 'Avesh');
+  assert.equal(avesh.email, 'avesh@gmail.com');
+  assert.equal(S.addMember(g.id, '', 'Dev.Shah@Mail.com').name, 'Dev Shah');
+});
+
+test('a group made while signed in is linked to your account', () => {
+  const before = S.state.cloud;
+  S.state.cloud = { userId: 'u-me', cursor: null };
+  const g = S.createGroup({ name: 'Office' });
+  assert.equal(S.state.members[S.myMemberId(g.id)].userId, 'u-me');
+  S.state.cloud = before;
+});
+
+test('same person added twice: merge moves everything and re-splits "equally" without the copy', () => {
+  const g = S.createGroup({ name: 'Manali', people: ['Avesh', 'Avesh', 'Neha'] });
+  assert.equal(S.groupMembers(g.id).length, 3, 'typed twice → added once');
+  const [me, avesh, neha] = S.groupMembers(g.id).map(m => m.id);
+  const avesh2 = S.addMember(g.id, 'avesh').id;   // e.g. joined as new from the link
+  assert.deepEqual(S.duplicatePeople(g.id).map(([a, b]) => [a.id, b.id]), [[avesh, avesh2]]);
+  // ₹1200 dinner "everyone" (4 names → 300 each), Avesh's copy paid ₹400 cab for him + me, then paid me back ₹100
+  const dinner = S.saveEntry({ groupId: g.id, desc: 'Dinner', date: '2026-12-10', amount: 120000, split: { mode: 'equal', parts: { [me]: 1, [avesh]: 1, [neha]: 1, [avesh2]: 1 } } }).entry;
+  const cab = S.saveEntry({ groupId: g.id, desc: 'Cab', date: '2026-12-11', amount: 40000, payerId: avesh2, split: { mode: 'exact', parts: { [me]: 20000, [avesh2]: 20000 } } }).entry;
+  const pay = S.recordPayment(g.id, avesh, avesh2, 5000).entry;
+  assert.equal(S.mergeMember(me, avesh).error, 'You can\'t merge yourself into someone else');
+  assert.equal(S.mergeMember(avesh2, avesh).ok, true);
+  assert.equal(S.state.members[avesh2].deleted, true);
+  assert.deepEqual(S.groupMembers(g.id).map(m => m.id), [me, avesh, neha]);
+  assert.deepEqual(S.state.entries[dinner.id].owed, { [me]: 40000, [avesh]: 40000, [neha]: 40000 }, 'dinner shared by 3 real people');
+  assert.deepEqual(S.state.entries[cab.id].paidBy, { [avesh]: 40000 });
+  assert.deepEqual(S.state.entries[cab.id].owed, { [me]: 20000, [avesh]: 20000 });
+  assert.equal(S.state.entries[pay.id].deleted, true, 'payment between the two copies is dropped');
+  assert.ok(S.state.dirty[`entry|${dinner.id}`] && S.state.dirty[`member|${avesh2}`]);
+  const bal = S.groupBalances(g.id);
+  assert.deepEqual(bal, { [me]: 60000, [avesh]: -20000, [neha]: -40000 });  // me +1200 −400 −200 · Avesh −400 +400 −200 · Neha −400
+  assert.equal(sum(bal), 0);
+});
