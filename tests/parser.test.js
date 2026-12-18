@@ -190,3 +190,43 @@ test('not transactions', () => {
   const cr = sms('Rs 500.00 credited to your A/c XX1234 by VPA amit@ybl on 12-12-26 UPI Ref 1234567890123');
   assert.equal(cr.direction, 'credit');
 });
+
+test('Hinglish: "X ne …" anywhere means X paid', () => {
+  const goaCtx = { ...ctx, defaultGroupId: 'g1' };
+  let d = parseExpense('neha ne 1500 ka petrol bharwaya, rahul aur main the saath', goaCtx);
+  assert.equal(d.amount, 150000);
+  assert.equal(d.payerId, 'm4');
+  assert.deepEqual([...d.memberIds].sort(), ['m1', 'm2', 'm4']);
+  assert.equal(d.split, 'equal');
+  assert.equal(d.desc, 'Petrol');
+
+  d = parseExpense('amit ne kal dinner ke 2400 diye', goaCtx);
+  assert.equal(d.payerId, 'm3');
+  assert.equal(d.date, '2026-12-11');
+  assert.equal(d.memberIds.length, 4);               // only the payer named = whole group
+  assert.equal(d.desc, 'Dinner');
+
+  d = parseExpense('maine 800 ka cab kiya amit ke saath', goaCtx);
+  assert.equal(d.payerId, 'm1');
+  assert.deepEqual([...d.memberIds].sort(), ['m1', 'm3']);
+  assert.equal(d.desc, 'Cab');
+
+  d = parseExpense('humne 3000 ka khana mangwaya sab ke liye', goaCtx);
+  assert.equal(d.payerId, 'm1');
+  assert.equal(d.memberIds.length, 4);
+  assert.equal(d.desc, 'Khana');
+
+  d = parseExpense('kabir ne 500 diye', goaCtx);    // nobody called Kabir: flag it, don't guess
+  assert.deepEqual(d.unknown, ['kabir']);
+  assert.ok(d.confidence < 1);
+});
+
+test('"main aur amit" = just the two of us; "I paid … and amit paid …" keeps me as payer', () => {
+  const goaCtx = { ...ctx, defaultGroupId: 'g1' };
+  let d = parseExpense('main aur amit ne 900 ka lunch kiya', goaCtx);
+  assert.deepEqual([...d.memberIds].sort(), ['m1', 'm3']);
+  assert.equal(d.desc, 'Lunch');
+  d = parseExpense('i paid 3000 hotel and amit paid 800 for cab', goaCtx);
+  assert.equal(d.payerId, 'm1');
+  assert.equal(d.complex, true);                      // two amounts: the AI helper takes it
+});

@@ -49,7 +49,11 @@ const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); r
 const FILLER = new Set(('i me my mine myself we us our you to the a an of on in at for and & with by from paid pay pays spent spend spent bought ' +
   'split equally equal each per between among amongst among total cost costs was were is it its for got gave give just only ' +
   'ne ka ki ke ko liye saath sath mein me diya diye de dia kiya kar aur bhi hai tha thi the wala wali maine humne yaar ' +
-  'today aaj yesterday kal parso last this').split(' '));
+  'today aaj yesterday kal parso last this ' +
+  // Hinglish verbs and little words: "neha ne petrol bharwaya", "hum log", "le liya", "mangwaya"
+  'bhara bhare bhari bharwaya bharwaye bharvaya bharaya karwaya karaya kara kiye kari liya lia li le lena lo ' +
+  'khareeda kharida kharide kharidi mangaya mangwaya manga mangwaye uthaya chukaya chukaye hua hue hui gaya gaye gayi ' +
+  'hum humne hamne humlog log the tha thi sabne wale').split(' '));
 const ALL_WORDS = new Set(['all', 'everyone', 'everybody', 'sab', 'sabke', 'sabka', 'sabhi', 'group', 'whole', 'team', 'gang']);
 const ME_WORDS = new Set(['i', 'me', 'maine', 'mene', 'myself', 'mai', 'main']);
 const PERSONAL_WORDS = new Set(['personal', 'myself', 'self', 'solo', 'alone', 'akela']);
@@ -170,11 +174,21 @@ export function parseExpense(text, ctx = {}) {
 
   // payer: "paid by amit", "amit paid", "amit ne diya", "amit's treat"
   let payerWord = null;
-  const pb = s.match(/\bpaid by (\p{L}+)/u) || s.match(/\b(\p{L}+) (?:paid|pays|payed|ne (?:diya|diye|di|pay kiya|kiya|bhara|bhare)|diya|diye|covered|treated|'s treat)\b/u) || s.match(/\b(\p{L}+)'s treat\b/u);
-  if (pb && !ME_WORDS.has(pb[1]) && !FILLER.has(pb[1])) payerWord = pb[1];
+  // Hinglish: "X ne …" anywhere marks who did it ("neha ne 1500 ka petrol bharwaya")
+  const okPayer = w => !ME_WORDS.has(w) && !FILLER.has(w) && !ALL_WORDS.has(w);
+  let pb = null;
+  for (const re of [/\bpaid by (\p{L}+)/gu, /\b(\p{L}+) (?:paid|pays|payed|ne (?:diya|diye|di|pay kiya|kiya|bhara|bhare)|diya|diye|covered|treated|'s treat)\b/gu,
+    /\b(\p{L}+)'s treat\b/gu, /\b(\p{L}+) ne\b/gu]) {
+    const all = [...s.matchAll(re)];
+    const hit = all.find(x => okPayer(x[1]) || ME_WORDS.has(x[1]));   // first real name or "I", in reading order
+    if (hit) { pb = hit; break; }
+  }
+  if (pb && okPayer(pb[1])) payerWord = pb[1];
   if (pb) used.push(pb[0]);
 
   const allFlag = words.some(w => ALL_WORDS.has(w));
+  // "main aur amit" / "amit and me": I'm named alongside someone, so it's just us, not the whole group
+  const meAnd = /\b(?:i|me|main|mai) (?:aur|and|&) \p{L}/u.test(s) || /\p{L} (?:aur|and|&) (?:i|me|main|mai)\b/u.test(s);
   const personalFlag = words.some(w => PERSONAL_WORDS.has(w));
   // "for neha" / "neha ke liye" / "on behalf of neha" = I paid for them; they owe it all
   const forMatch = s.match(/\b(?:for|on behalf of) (\p{L}+)(?: and (\p{L}+))?\b/u) || s.match(/\b(\p{L}+) (?:ke|ka|ki) liye\b/u);
@@ -205,7 +219,7 @@ export function parseExpense(text, ctx = {}) {
   } else if (forPeople.length && !allFlag && !/\bwith\b|\bsaath\b|\bsath\b/.test(s)) {
     split = 'for';
     members = forPeople;
-  } else if (allFlag || !found.some(f => f.word !== payerWord)) {
+  } else if (allFlag || (!found.some(f => f.word !== payerWord) && !meAnd)) {
     members = gm.filter(mm => !mm.left);
   } else {
     members = found.map(f => resolve(f.word)).filter(Boolean);
@@ -213,6 +227,7 @@ export function parseExpense(text, ctx = {}) {
     if (payer && !members.includes(payer)) members.push(payer);
   }
   if (group && payer && split === 'for') members = members.filter(mm => mm !== payer);
+  if (payerWord && !payer) unknown.push(payerWord);   // "kabir ne 500 diye" but there's no Kabir: don't guess
   for (const w of words) {
     // capitalised-looking names we don't know (only flag likely names after with/for/by)
     if (new RegExp(String.raw`\b(?:with|for|by|and) ${esc(w)}\b`).test(s) && !FILLER.has(w) && !ALL_WORDS.has(w) && !CAT_WORD[w] && !matchMember(w, gm) && !/\d/.test(w) && w.length > 2 && !looksLikeThing(w)) unknown.push(w);
