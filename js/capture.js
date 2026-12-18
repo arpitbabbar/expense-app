@@ -129,9 +129,10 @@ function setupHtml() {
 
     <details class="howto"><summary>${icon('smartphone')} iPhone (Shortcuts app, 2 minutes)</summary><ol>
       <li>Open <b>Shortcuts</b> → <b>Automation</b> → <b>+</b> → <b>Message</b>.</li>
-      <li><b>Message Contains</b>: <code>debited</code> (make a second automation for <code>Sent Rs</code> if your bank uses that). Choose <b>Run Immediately</b>.</li>
-      <li>Add the action <b>Get Contents of URL</b>. URL: paste your link. Method: <b>POST</b>. Request Body: <b>JSON</b>, add field <code>text</code> = <b>Shortcut Input → Content</b>.</li>
-      <li>Done. Your next bank SMS shows up in the Inbox.</li></ol>
+      <li><b>Message Contains</b>: <code>debited</code>. Choose <b>Run Immediately</b> and turn off <b>Notify When Run</b>.</li>
+      <li><b>New Blank Automation</b> → add the action <b>Get Contents of URL</b>. URL: paste your link. Tap <b>›</b>: Method <b>POST</b>, Request Body <b>JSON</b>, add a <b>Text</b> field with key <code>text</code> and value <b>Shortcut Input</b> (tap it → <b>Content</b>).</li>
+      <li>Tap <b>▶</b> once and choose <b>Always Allow</b> (otherwise it can fail silently later).</li>
+      <li>Make two more the same way for <code>Sent Rs</code> (UPI) and <code>spent</code> (cards). Done: your next bank SMS shows up in the Inbox.</li></ol>
       <p class="muted small">Tip: also make a Share-Sheet shortcut with the same action to send screenshots' text or UPI messages by hand.</p></details>
 
     <details class="howto"><summary>${icon('smartphone')} Android (SMS forwarder app, 3 minutes)</summary><ol>
