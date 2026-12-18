@@ -377,3 +377,9 @@ input.switch:checked::after { transform: translateX(20px); }
 .snackbar.hidden { display: none; }
 .snackbar button { background: transparent; border: none; color: var(--accent-ink); font: inherit; font-weight: 800; padding: 10px 14px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* People sheet */
+.avatar-btn { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; color: inherit; }
+.icon-btn.danger-ghost { color: var(--danger); }
+.note-warn { display: flex; align-items: center; gap: 10px; border: 1px solid var(--warn); padding: 10px 12px; margin-bottom: 12px; }
+.note-warn > .i { color: var(--warn); flex: none; }

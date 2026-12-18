@@ -95,3 +95,36 @@ test('capture inbox: dedupe, mine, remember payee, ignore', () => {
   assert.equal(S.prettyPayee('rahul.sharma@okaxis'), 'Rahul Sharma');
   assert.equal(S.prettyPayee('SWIGGY LIMITED'), 'Swiggy');
 });
+
+test('people: add, remove (blocked while owing), undo, leave', () => {
+  const g = S.createGroup({ name: 'Flat', people: ['Karan', 'Dev'] });
+  const [me, karan, dev] = S.groupMembers(g.id).map(m => m.id);
+  const neha = S.addMember(g.id, 'Neha').id;
+  assert.equal(S.groupMembers(g.id).length, 4);
+
+  // Neha has no expenses: removed outright; undo brings her back
+  assert.equal(S.removeMember(neha).ok, true);
+  assert.equal(S.groupMembers(g.id).length, 3);
+  S.restoreMember(neha);
+  assert.equal(S.groupMembers(g.id).length, 4);
+  S.removeMember(neha);
+
+  // Karan owes me: can't remove until settled; afterwards he's kept as "left" (past expenses still show him)
+  S.saveEntry({ groupId: g.id, desc: 'Wifi', date: '2026-12-10', amount: 100000, split: { mode: 'equal', parts: { [me]: 1, [karan]: 1 } } });
+  const r = S.removeMember(karan);
+  assert.match(r.error, /Settle up first/);
+  assert.equal(r.balance, -50000);
+  S.recordPayment(g.id, karan, me, 50000);
+  assert.equal(S.removeMember(karan).ok, true);
+  assert.equal(S.state.members[karan].left, true);
+  assert.equal(S.groupMembers(g.id).length, 2);
+  assert.equal(S.groupMembers(g.id, { includeLeft: true }).length, 3);
+  assert.ok(dev);
+
+  // I leave: the group disappears from my lists
+  assert.ok(S.liveGroups('group').some(x => x.id === g.id));
+  assert.equal(S.leaveGroup(g.id).ok, true);
+  assert.ok(!S.liveGroups('group').some(x => x.id === g.id));
+  S.restoreMember(me);
+  assert.ok(S.liveGroups('group').some(x => x.id === g.id));
+});

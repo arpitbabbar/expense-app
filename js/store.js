@@ -52,8 +52,10 @@ export const memberName = (id, { you = true } = {}) => {
   if (!m) return 'Someone';
   return you && state.me[m.groupId] === id ? 'You' : m.name;
 };
+/** Did I leave this group (or get removed from it)? Then it's hidden here. */
+export const iLeft = gid => { const m = state.members[state.me[gid]]; return !!m && !!(m.left || m.deleted); };
 export const liveGroups = kind => Object.values(state.groups)
-  .filter(g => !g.deleted && (!kind || g.kind === kind))
+  .filter(g => !g.deleted && (!kind || g.kind === kind) && !iLeft(g.id))
   .sort((a, b) => (lastActivity(b.id) - lastActivity(a.id)) || a.name.localeCompare(b.name));
 function lastActivity(gid) {
   let t = state.groups[gid]?.createdAt || 0;
@@ -99,10 +101,30 @@ export function removeMember(id) {
   const used = Object.values(state.entries).some(e => !e.deleted && e.groupId === m.groupId && ((e.paidBy || {})[id] || (e.owed || {})[id]));
   if (used) {
     const bal = groupBalances(m.groupId)[id] || 0;
-    if (bal !== 0) return { error: `${m.name} still has a balance. Settle up first.` };
+    if (bal !== 0) return { error: `${m.name} still has a balance. Settle up first.`, balance: bal };
     Object.assign(m, { left: true, updatedAt: now() });
   } else Object.assign(m, { deleted: true, updatedAt: now() });
   touch('member', id);
+  save();
+  return { ok: true };
+}
+
+/** Undo a removal. */
+export function restoreMember(id) {
+  Object.assign(state.members[id], { left: false, deleted: false, updatedAt: now() });
+  touch('member', id);
+  save();
+}
+
+/** Leave a group yourself (only when you're settled up). */
+export function leaveGroup(gid) {
+  const me = myMemberId(gid);
+  if (!me) return { error: 'You are not in this group' };
+  const bal = groupBalances(gid)[me] || 0;
+  if (bal !== 0) return { error: bal > 0 ? 'People still owe you money here. Settle up first.' : 'You still owe money here. Settle up first.' };
+  Object.assign(state.members[me], { left: true, updatedAt: now() });
+  touch('member', me);
+  if (state.settings.lastGroup === gid) delete state.settings.lastGroup;
   save();
   return { ok: true };
 }

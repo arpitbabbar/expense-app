@@ -146,6 +146,25 @@ try {
     await b.click('[data-action=modal-close]');
   });
 
+  await step('people: add, remove, blocked while owing', async () => {
+    await b.goto(URL + '#/groups');
+    await b.click('[data-action=open-group]');
+    await b.click('.g-summary [data-action=people]');
+    await b.type('[data-form=add-member] input', 'Kabir');
+    await b.submit('[data-form=add-member]');
+    assert.match(await b.text('#sheet, .sheet, body'), /Kabir/);
+    await shot('17-people');
+    await b.eval('window.confirm = () => true');
+    await b.eval(`[...document.querySelectorAll('[data-action=member-remove]')].find(x => /Kabir/.test(x.getAttribute('aria-label'))).click()`);
+    await sleep(300);
+    assert.match(await b.text('#snackbar'), /Kabir removed/);
+    await b.eval(`[...document.querySelectorAll('[data-action=member-remove]')].find(x => /Neha/.test(x.getAttribute('aria-label'))).click()`);
+    await sleep(300);
+    assert.match(await b.text('body'), /Settle up first/);
+    await shot('18-people-owes');
+    await b.click('[data-action=modal-close]');
+  });
+
   await step('delete with undo', async () => {
     await b.goto(URL + '#/activity');
     await b.click('[data-action=edit-entry]');

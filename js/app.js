@@ -183,8 +183,8 @@ function groupScreen(gid) {
     ${g.kind === 'personal' ? '<span></span>' : `<button class="icon-btn small" data-action="group-settings" data-gid="${gid}" aria-label="Group settings">${icon('settings')}</button>`}</div>
   ${g.kind === 'personal' ? '' : `
   <div class="card g-summary">
-    <div class="avatars">${ms.slice(0, 8).map(m => avatar(m.name, { you: m.id === me, size: 'sm' })).join('')}${ms.length > 8 ? `<span class="muted small">+${ms.length - 8}</span>` : ''}
-      ${g.kind === 'group' ? `<button class="chip small" data-action="invite" data-gid="${gid}">${icon('user-plus')} Invite</button>` : ''}</div>
+    <div class="avatars">${g.kind === 'group' ? `<button class="avatar-btn" data-action="people" data-gid="${gid}" aria-label="People in this group">` : ''}${ms.slice(0, 8).map(m => avatar(m.name, { you: m.id === me, size: 'sm' })).join('')}${ms.length > 8 ? `<span class="muted small">+${ms.length - 8}</span>` : ''}${g.kind === 'group' ? '</button>' : ''}
+      ${g.kind === 'group' ? `<button class="chip small" data-action="people" data-gid="${gid}">${icon('user-plus')} People</button>` : ''}</div>
     <p class="g-bal">${mine > 0 ? `You get back <strong class="pos">${money(mine, g.currency)}</strong>` : mine < 0 ? `You owe <strong class="neg">${money(-mine, g.currency)}</strong>` : 'You\'re all settled up'}
       <span class="muted small"> · total spent ${money(S.groupTotal(gid), g.currency)}</span></p>
     <div class="btn-row">
@@ -373,14 +373,28 @@ function groupSettingsSheet(gid) {
   <label class="set-row">${icon('split')}<span class="grow">Simplify debts<small class="muted">Fewest payments overall. Off = everyone pays the person they actually owe.</small></span>
     <input type="checkbox" class="switch" data-gset="simplify" data-gid="${gid}" ${g.simplify !== false ? 'checked' : ''}></label>
   <label class="field">Currency<select data-gset="currency" data-gid="${gid}">${[...new Set([g.currency, ...Object.keys(CURRENCIES)])].map(c => `<option ${c === g.currency ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
-  ${g.kind === 'group' ? `<h3>People</h3>
-  <div class="list">${ms.map(m => `<div class="member-row">${avatar(m.name, { you: m.id === me, size: 'sm' })}
-    <span class="grow"><strong>${esc(m.id === me ? m.name + ' (you)' : m.name)}</strong><span class="muted small">${m.userId ? 'Joined' : 'Not joined yet'}${m.upi ? ' · ' + esc(m.upi) : ''}</span></span>
-    ${m.id !== me ? `<button class="icon-btn small" data-action="member-edit" data-id="${m.id}" aria-label="Edit">${icon('pencil')}</button>` : ''}</div>`).join('')}</div>
-  <form data-form="add-member" data-gid="${gid}" class="inline-form"><input name="name" placeholder="Add a person" maxlength="30"><button class="btn small">${icon('user-plus')} Add</button></form>` : ''}
+  ${g.kind === 'group' ? `<button class="set-row" data-action="people" data-gid="${gid}">${icon('users')}<span class="grow">People<small class="muted">${ms.length} in the group · add, invite or remove</small></span>${icon('chevron-right')}</button>` : ''}
   <h3>More</h3>
   <button class="set-row" data-action="export-csv" data-gid="${gid}">${icon('file-spreadsheet')}<span class="grow">Export to CSV (Excel / Sheets)</span></button>
   <button class="set-row danger" data-action="delete-group" data-gid="${gid}">${icon('trash-2')}<span class="grow">Delete ${g.kind === 'direct' ? 'this 1:1' : 'group'}</span></button>`);
+}
+function peopleSheet(gid, note = '') {
+  const g = S.state.groups[gid];
+  const me = S.myMemberId(gid);
+  const ms = S.groupMembers(gid);
+  const bal = S.groupBalances(gid);
+  const balTxt = id => { const b = bal[id] || 0; if (!b) return ''; return ` · <span class="${b > 0 ? 'pos' : 'neg'}">${b > 0 ? 'gets back' : 'owes'} ${money(Math.abs(b), g.currency)}</span>`; };
+  updateOrOpen(`<div class="sheet-head"><h2>People in ${esc(g.name)}</h2></div>
+  ${note}
+  <button class="btn primary block" data-action="invite" data-gid="${gid}">${icon('link')} Share invite link</button>
+  <p class="muted small">Friends open it, tap their name (or join as someone new) and see the group on their phone. No app store, email optional.</p>
+  <form data-form="add-member" data-gid="${gid}" class="inline-form"><input name="name" placeholder="Add someone by name" maxlength="30" autocomplete="off"><button class="btn small">${icon('user-plus')} Add</button></form>
+  <p class="muted small">Add people now and split with them right away. They can claim their name from the invite link later.</p>
+  <div class="list">${ms.map(m => `<div class="member-row">${avatar(m.name, { you: m.id === me, size: 'sm' })}
+    <span class="grow"><strong>${esc(m.id === me ? m.name + ' (you)' : m.name)}</strong><span class="muted small">${m.id === me ? 'You' : m.userId ? 'Joined' : 'Not joined yet'}${balTxt(m.id)}</span></span>
+    ${m.id !== me ? `<button class="icon-btn small" data-action="member-edit" data-id="${m.id}" aria-label="Rename ${esc(m.name)}">${icon('pencil')}</button>
+    <button class="icon-btn small danger-ghost" data-action="member-remove" data-id="${m.id}" aria-label="Remove ${esc(m.name)}">${icon('user-minus')}</button>` : ''}</div>`).join('')}</div>
+  ${me ? `<button class="set-row danger" data-action="group-leave" data-gid="${gid}">${icon('log-out')}<span class="grow">Leave group</span></button>` : ''}`);
 }
 function updateOrOpen(html) { if (sheetOpen()) updateSheet(html); else openSheet(html); }
 
@@ -481,6 +495,29 @@ const actions = {
       shareText(`Join "${g.name}" on ${APP_NAME} to split expenses: ${url}`, url);
     } catch (e) { toast(e.message); }
   },
+  'people': el => peopleSheet(el.dataset.gid),
+  'member-remove': el => {
+    const m = S.state.members[el.dataset.id];
+    const g = S.state.groups[m.groupId];
+    if (!confirm(`Remove ${m.name} from ${g.name}?\n\nTheir past expenses stay as they are.${m.userId ? ` ${m.name} will no longer see the group.` : ''}`)) return;
+    const r = S.removeMember(m.id);
+    if (r.error) {
+      return peopleSheet(m.groupId, `<div class="card note-warn">${icon('circle-alert')} <span class="grow">${esc(m.name)} ${r.balance > 0 ? 'is owed' : 'owes'} ${money(Math.abs(r.balance), g.currency)}. Settle up first, then remove.</span>
+        <button class="btn small" data-action="settle-pick" data-gid="${m.groupId}">Settle up</button></div>`);
+    }
+    peopleSheet(m.groupId);
+    undoBar(`${m.name} removed`, () => { S.restoreMember(m.id); if (sheetOpen()) peopleSheet(m.groupId); });
+  },
+  'group-leave': el => {
+    const gid = el.dataset.gid;
+    const g = S.state.groups[gid];
+    if (!confirm(`Leave ${g.name}?\n\nIt disappears from your phone. Someone can invite you back with the link.`)) return;
+    const r = S.leaveGroup(gid);
+    if (r.error) return toast(r.error);
+    closeSheet();
+    location.hash = '#/groups';
+    undoBar(`You left ${g.name}`, () => { S.restoreMember(S.myMemberId(gid)); location.hash = `#/group/${gid}`; });
+  },
   'member-edit': el => {
     const m = S.state.members[el.dataset.id];
     const name = prompt('Name', m.name);
@@ -490,7 +527,7 @@ const actions = {
       const r = S.removeMember(m.id);
       if (r.error) return toast(r.error);
     } else S.updateMember(m.id, { name: name.trim().slice(0, 30) });
-    groupSettingsSheet(m.groupId);
+    peopleSheet(m.groupId);
   },
   'export-csv': el => download(`${S.state.groups[el.dataset.gid].name}.csv`, exportGroupCsv(el.dataset.gid), 'text/csv'),
   'delete-group': el => {
@@ -581,7 +618,15 @@ const forms = {
     closeSheet();
     location.hash = '#/group/' + g.id;
   },
-  'add-member': (f, data) => { const n = data.get('name').trim(); if (n) { S.addMember(f.dataset.gid, n); groupSettingsSheet(f.dataset.gid); } },
+  'add-member': (f, data) => {
+    const n = data.get('name').trim();
+    if (!n) return;
+    if (S.groupMembers(f.dataset.gid).some(m => m.name.toLowerCase() === n.toLowerCase())) return toast(`${n} is already in the group`);
+    S.addMember(f.dataset.gid, n);
+    peopleSheet(f.dataset.gid);
+    toast(`${n} added`);
+    setTimeout(() => document.querySelector('[data-form="add-member"] input')?.focus(), 50);
+  },
   'login-email': async (f, data) => {
     const email = data.get('email').trim();
     try { await cloud.sendCode(email); loginSheet('code', '', email); } catch (e) { loginSheet('email', e.message, email); }

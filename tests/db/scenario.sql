@@ -106,6 +106,29 @@ do $$ begin
 exception when insufficient_privilege then raise notice 'ok: inbox table locked';
 end $$;
 
+-- Removing people, leaving, and coming back
+select pg_temp.act(:A);
+update public.members set left_group = true where id = 'a0000000-0000-0000-0000-000000000002';
+select pg_temp.act(:B);
+select pg_temp.check(not public.is_member('11111111-0000-0000-0000-000000000000'), 'removed Rahul is out');
+select pg_temp.check((select count(*) from public.entries where group_id = '11111111-0000-0000-0000-000000000000') = 0, 'removed Rahul no longer sees expenses');
+select pg_temp.check((select left_group from public.members where id = 'a0000000-0000-0000-0000-000000000002'), 'removed Rahul can see that he was removed');
+do $$ begin
+  insert into public.entries (id, group_id, data) values (gen_random_uuid(), '11111111-0000-0000-0000-000000000000', '{}');
+  raise exception 'FAILED: removed member added an expense';
+exception when insufficient_privilege then raise notice 'ok: removed member cannot add expenses';
+end $$;
+update public.members set left_group = false where id = 'a0000000-0000-0000-0000-000000000002';
+select pg_temp.check(not public.is_member('11111111-0000-0000-0000-000000000000'), 'removed Rahul cannot undo it himself');
+select pg_temp.check(public.join_group(:'goa_code') = '11111111-0000-0000-0000-000000000000', 'invite link brings Rahul back');
+select pg_temp.check(public.is_member('11111111-0000-0000-0000-000000000000')
+  and (select count(*) from public.members where group_id = '11111111-0000-0000-0000-000000000000' and user_id = :B) = 1, '…as the same person, not a duplicate');
+update public.members set left_group = true where user_id = :B and group_id = '11111111-0000-0000-0000-000000000000';
+select pg_temp.check(not public.is_member('11111111-0000-0000-0000-000000000000'), 'Rahul can leave by himself');
+select public.join_group(:'goa_code');
+select pg_temp.check(public.is_member('11111111-0000-0000-0000-000000000000'), 'and rejoin');
+select pg_temp.act(:A);
+
 -- Invite reset
 select pg_temp.check(public.reset_invite('11111111-0000-0000-0000-000000000000') <> :'goa_code', 'new invite code');
 select pg_temp.check(public.group_preview(:'goa_code') is null, 'old invite stops working');
