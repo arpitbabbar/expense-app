@@ -4,7 +4,7 @@
 //
 // Secrets (Supabase → Edge Functions → Secrets):
 //   AI_PROVIDER        "gemini" (default) or "claude"
-//   GEMINI_API_KEY     when AI_PROVIDER=gemini   (model: AI_MODEL, default gemini-2.5-flash-lite)
+//   GEMINI_API_KEY     when AI_PROVIDER=gemini   (model: AI_MODEL, default gemini-3.1-flash-lite)
 //   ANTHROPIC_API_KEY  when AI_PROVIDER=claude   (model: AI_MODEL, default claude-haiku-5-5)
 //   AI_DAILY_CAP       calls per person per day (default 50)
 // Deploy with "Verify JWT" OFF: this function checks the signed-in user itself (works with the new API keys).
@@ -137,21 +137,28 @@ function geminiSchema(s) {
 }
 
 async function askGemini({ text, image, context }) {
-  const model = env('AI_MODEL') || 'gemini-2.5-flash-lite';
+  const key = env('GEMINI_API_KEY');
+  if (!key) throw new Error('GEMINI_API_KEY is not set (Edge Functions → Secrets)');
+  const model = env('AI_MODEL') || 'gemini-3.1-flash-lite';
   const parts = [{ text: userPrompt(text, context) }];
   if (image) parts.push({ inline_data: { mime_type: image.mediaType, data: image.data } });
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': env('GEMINI_API_KEY') },
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: SYSTEM }] },
       contents: [{ role: 'user', parts }],
-      generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: geminiSchema(SCHEMA) },
+      // Gemini 3 wants the default temperature (lower can make it loop)
+      generationConfig: { responseMimeType: 'application/json', responseSchema: geminiSchema(SCHEMA) },
     }),
   });
-  if (!res.ok) throw new Error(`AI service error ${res.status}`);
+  if (!res.ok) {
+    const why = await res.text().catch(() => '');
+    throw new Error(`Gemini ${res.status} (${model}): ${why.slice(0, 300)}`);
+  }
   const j = await res.json();
-  return JSON.parse(j.candidates?.[0]?.content?.parts?.[0]?.text || '{}');
+  const out = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought && p.text).map(p => p.text).join('');
+  return JSON.parse(out || '{}');
 }
 
 /* ------------------------------ Supabase plumbing ------------------------------ */
@@ -198,7 +205,7 @@ export async function handle(req, deps = {}) {
     return out ? reply(200, out) : reply(502, { error: 'Couldn\'t understand that' });
   } catch (e) {
     console.error('parse failed', e?.message);
-    return reply(502, { error: 'The AI helper is unavailable right now' });
+    return reply(502, { error: 'The AI helper is unavailable right now', detail: String(e?.message || '').split(':')[0].slice(0, 80) });
   }
 }
 

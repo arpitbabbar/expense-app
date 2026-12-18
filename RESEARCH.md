@@ -45,7 +45,7 @@ We do the same, per group, with integer paise. Possible later improvement: match
 |---|---|---|
 | On-phone parser (ours) | ₹0 | Instant, offline. Handles amounts, people, "X paid", dates, Hinglish basics, categories. |
 | Gemini Flash-Lite **free tier** | ₹0 | ~500 requests/day. **Google may use free-tier data for training.** Text, images and audio in one API. |
-| Gemini 2.5 Flash-Lite paid | ~$0.25/month | No training on data. |
+| Gemini 3.1 Flash-Lite paid | ~$0.25/month | No training on data. |
 | Claude Haiku 5.5 | ~$0.30/month | $0.10/$0.50 per 1M tokens; images too. |
 | Groq gpt-oss free | ₹0 | 1,000 requests/day, text only; Whisper for voice. |
 
