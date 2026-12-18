@@ -44,7 +44,7 @@ export function mapAiResult(res, ctx) {
       ctx.groups.find(g => names.length && names.every(n => matchMember(n, g.members)));
   }
   const out = {
-    amount, currency: res.currency || null, desc: String(res.description || '').slice(0, 60), category: res.category || 'other',
+    amount, currency: res.currency || null, desc: String(res.description || '').trim().slice(0, 60).replace(/^./, c => c.toUpperCase()), category: res.category || 'other',
     date: /^\d{4}-\d{2}-\d{2}$/.test(res.date || '') ? res.date : isoDate(ctx.today || new Date()),
     groupId: null, payerId: null, memberIds: [], split: 'personal', complex: false, unknown: [], confidence: res.confidence ?? 0.8,
   };
