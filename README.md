@@ -35,7 +35,7 @@ Open http://127.0.0.1:8765. Without the cloud set up it runs on the device only 
 
 ## Tests
 ```sh
-npm test             # money maths, parser, store, importer, AI mapping, Edge Functions (44 tests)
+npm test             # money maths, parser, store, importer, AI mapping, Edge Functions (48 tests)
 npm run test:db      # schema.sql on a local Postgres as three users (47 checks) (needs a Postgres on 127.0.0.1:54329)
 npm start & npm run test:ui   # clicks through the whole app in headless Chrome, screenshots in tests/ui/shots
 ```
