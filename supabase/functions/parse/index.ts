@@ -124,14 +124,15 @@ async function askClaude({ text, image, context }) {
   return JSON.parse(block ? block.text : '{}');
 }
 
-// Gemini's schema dialect: upper-case types, no additionalProperties
-function geminiSchema(s) {
+// Gemini's schema dialect: upper-case types, no additionalProperties.
+// Careful: "type" is also the name of one of our fields (split.type), so only upper-case string values.
+export function geminiSchema(s) {
   if (Array.isArray(s)) return s.map(geminiSchema);
   if (!s || typeof s !== 'object') return s;
   const out = {};
   for (const [k, v] of Object.entries(s)) {
     if (k === 'additionalProperties') continue;
-    out[k] = k === 'type' ? String(v).toUpperCase() : typeof v === 'object' ? geminiSchema(v) : v;
+    out[k] = k === 'type' && typeof v === 'string' ? v.toUpperCase() : typeof v === 'object' ? geminiSchema(v) : v;
   }
   return out;
 }
@@ -153,8 +154,8 @@ async function askGemini({ text, image, context }) {
     }),
   });
   if (!res.ok) {
-    const why = await res.text().catch(() => '');
-    throw new Error(`Gemini ${res.status} (${model}): ${why.slice(0, 300)}`);
+    const why = await res.json().then(b => b?.error?.message, () => '').catch(() => '');
+    throw new Error(`Gemini ${res.status} (${model}) - ${String(why || '').slice(0, 200)}`);
   }
   const j = await res.json();
   const out = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought && p.text).map(p => p.text).join('');
@@ -205,7 +206,7 @@ export async function handle(req, deps = {}) {
     return out ? reply(200, out) : reply(502, { error: 'Couldn\'t understand that' });
   } catch (e) {
     console.error('parse failed', e?.message);
-    return reply(502, { error: 'The AI helper is unavailable right now', detail: String(e?.message || '').split(':')[0].slice(0, 80) });
+    return reply(502, { error: 'The AI helper is unavailable right now', detail: String(e?.message || '').slice(0, 240) });
   }
 }
 

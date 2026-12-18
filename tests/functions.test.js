@@ -96,3 +96,13 @@ test('capture: link, de-dupe, daily cap', async () => {
   const full = { ...fake, countToday: async () => 300 };
   assert.equal((await C.handle(post(`http://x/capture?t=${token}`, { text: sms + ' x' }), full)).status, 429);
 });
+
+test('parse: Gemini schema keeps our own "type" field intact', () => {
+  const g = P.geminiSchema(P.SCHEMA);
+  assert.equal(g.type, 'OBJECT');
+  assert.equal(g.properties.split.properties.type.type, 'STRING');
+  assert.deepEqual(g.properties.split.properties.type.enum, ['personal', 'equal', 'all', 'exact', 'for']);
+  assert.equal(g.properties.paid_by.items.properties.amount.type, 'NUMBER');
+  assert.ok(!JSON.stringify(g).includes('additionalProperties'));
+  assert.ok(!JSON.stringify(g).includes('[OBJECT'));
+});
