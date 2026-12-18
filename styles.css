@@ -389,3 +389,5 @@ input.switch:checked::after { transform: translateX(20px); }
 .icon-btn.danger-ghost { color: var(--danger); }
 .note-warn { display: flex; align-items: center; gap: 10px; border: 1px solid var(--warn); padding: 10px 12px; margin-bottom: 12px; }
 .note-warn > .i { color: var(--warn); flex: none; }
+
+.modal.locked .modal-x { display: none; }

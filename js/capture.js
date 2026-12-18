@@ -88,8 +88,7 @@ export const actions = {
   'inbox-settle': el => {
     const i = S.state.inbox[el.dataset.id];
     const me = S.myMemberId(el.dataset.gid);
-    S.markInboxDone(i.id, null);
-    openSettle({ gid: el.dataset.gid, from: me, to: el.dataset.mid, amount: i.parsed.amount });
+    openSettle({ gid: el.dataset.gid, from: me, to: el.dataset.mid, amount: i.parsed.amount, paid: e => S.markInboxDone(i.id, e.id) });
   },
   'capture-setup': () => openSheet(setupHtml()),
   'capture-make-link': async () => {

@@ -20,10 +20,10 @@ export function reminderText({ name, amount, currency, groupName, myUpi }) {
 }
 export const whatsappLink = text => 'https://wa.me/?text=' + encodeURIComponent(text);
 
-export function openSettle({ gid, from, to, amount }) {
+export function openSettle({ gid, from, to, amount, paid = null }) {
   const me = S.myMemberId(gid);
   if (!from && !to) return;
-  s = { gid, from: from || me, to: to || me, amount };
+  s = { gid, from: from || me, to: to || me, amount, paid };
   openSheet(render(), { onClose: () => { s = null; } });
 }
 
@@ -79,7 +79,9 @@ export const actions = {
     if (!s.amount || s.amount <= 0) return toast('Enter an amount');
     const r = S.recordPayment(s.gid, s.from, s.to, s.amount, s.usedUpi ? 'upi' : 'cash');
     if (r.error) return toast(r.error);
+    const cb = s.paid;
     closeSheet();
+    if (cb) cb(r.entry);
     toast('Settled ✓');
   },
   'st-upi-tap': () => { if (s) s.usedUpi = true; },

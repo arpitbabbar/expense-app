@@ -210,12 +210,17 @@ export function personalGroup() {
 }
 
 /** The hidden 1:1 group with a friend, found by name (or user id), created if needed. */
-export function directGroupWith(name, userId = null) {
+export function findDirect(name, userId = null) {
   const key = norm(name);
   for (const g of liveGroups('direct')) {
     const other = groupMembers(g.id).find(m => m.id !== state.me[g.id]);
     if (other && ((userId && other.userId === userId) || norm(other.name) === key)) return g;
   }
+  return null;
+}
+export function directGroupWith(name, userId = null) {
+  const found = findDirect(name, userId);
+  if (found) return found;
   const g = createGroup({ name: String(name).trim(), kind: 'direct', people: [name] });
   if (userId) { const o = groupMembers(g.id).find(m => m.id !== state.me[g.id]); if (o) o.userId = userId; }
   return g;
@@ -393,7 +398,7 @@ export function activity(limit = 50) {
   const items = [];
   for (const e of Object.values(state.entries)) {
     const g = state.groups[e.groupId];
-    if (!g || g.deleted) continue;
+    if (!g || g.deleted || iLeft(g.id)) continue;
     const last = (e.log || [])[e.log.length - 1] || { at: e.updatedAt, by: e.updatedBy, what: 'added' };
     items.push({ e, g, ...last });
   }

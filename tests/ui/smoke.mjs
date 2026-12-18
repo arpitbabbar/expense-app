@@ -196,6 +196,32 @@ try {
     await b.click('[data-action=modal-close]');
   });
 
+  await step('fixes from the button audit', async () => {
+    // "1200 dinner everyone" on Home goes to the most recent group, not "just you"
+    await b.goto(URL + '#/home');
+    await b.type('#q-home', '1200 dinner everyone');
+    await b.eval(`document.querySelector('#q-home').form.requestSubmit()`);
+    await sleep(500);
+    assert.match(await b.text('#modal-body'), /Goa Trip/);
+    assert.match(await b.text('#x-preview, #modal-body'), /split \d ways/, 'preview filled in when the sheet opens');
+    // Adjust → Equally keeps everyone
+    await b.click('[data-action=x-mode][data-v=adjust]');
+    await b.click('[data-action=x-mode][data-v=equal]');
+    const ticked = await b.eval(`document.querySelectorAll('#x-split input[type=checkbox]:checked, #x-split .on, #x-split [aria-pressed=true]').length`);
+    assert.match(await b.text('#modal-body'), /split [4-9] ways/, 'everyone still in after Adjust → Equally (' + ticked + ')');
+    // Back closes the sheet
+    await b.eval('history.back()');
+    await sleep(400);
+    assert.equal(await b.eval(`document.querySelector('#modal').classList.contains('hidden')`), true, 'sheet closed by Back');
+    // currency can't change once there are expenses
+    await b.goto(URL + '#/groups');
+    await b.click('[data-action=open-group]');
+    await b.click('[data-action=group-settings]');
+    assert.equal(await b.eval(`!!document.querySelector('[data-gset=currency]')`), false);
+    assert.match(await b.text('#modal-body'), /Fixed once there are expenses/);
+    await b.click('[data-action=modal-close]');
+  });
+
   await step('delete with undo', async () => {
     await b.goto(URL + '#/activity');
     await b.click('[data-action=edit-entry]');

@@ -18,7 +18,10 @@ const MODES = [
    --------------------------------------------------------------------------- */
 function members() {
   if (d.groupId === '__new') return [{ id: '__me', name: S.myName(), me: true }, { id: '__friend', name: d.newDirect }];
-  return S.groupMembers(d.groupId).map(m => ({ id: m.id, name: m.name, me: S.myMemberId(d.groupId) === m.id }));
+  // People who left still show when they're already part of this expense (editing an old one)
+  const inIt = m => m.id in d.parts || d.payerId === m.id || (d.payers && m.id in d.payers) || d.items.some(it => it.members.includes(m.id));
+  return S.groupMembers(d.groupId, { includeLeft: true }).filter(m => !m.left || inIt(m))
+    .map(m => ({ id: m.id, name: m.name, me: S.myMemberId(d.groupId) === m.id }));
 }
 const meId = () => (d.groupId === '__new' ? '__me' : S.myMemberId(d.groupId));
 const group = () => (d.groupId === '__new' ? { kind: 'direct', currency: 'INR', name: d.newDirect } : S.state.groups[d.groupId]);
@@ -58,12 +61,15 @@ export function openExpense(init = {}, { saved = null } = {}) {
     if (!Object.keys(d.parts).length && d.mode === 'equal') everyone();
   }
   openSheet(render(), { onClose: () => { d = null; } });
+  refreshPreview();
   if (!d.amount) setTimeout(() => $('#x-amount')?.focus(), 60);
 }
 function payersInCurrency(e) {
-  // paidBy is in group currency; show it back in the entry's currency
+  // paidBy is in group currency; show it back in the entry's currency (the rounding remainder goes to the last payer)
   const out = {};
-  for (const [k, v] of Object.entries(e.paidBy)) out[k] = Math.round(v / (e.rate || 1));
+  const keys = Object.keys(e.paidBy);
+  let left = e.amount;
+  keys.forEach((k, i) => { out[k] = i === keys.length - 1 ? left : Math.round(e.paidBy[k] / (e.rate || 1)); left -= out[k]; });
   return out;
 }
 function everyone() { d.parts = Object.fromEntries(members().map(m => [m.id, 1])); }
@@ -212,6 +218,7 @@ export function onInput(el) {
     if (k === 'amount') {
       d.amount = parseAmountInput(el.value);
       if (d.mode === 'equal') refreshSplit(); else refreshPreview();
+      const f = document.querySelector('.items > p'); if (f) f.outerHTML = itemsFooter();
       return true;
     }
     if (k === 'rate') d.rate = parseFloat(el.value) || 0;
@@ -259,7 +266,8 @@ export const actions = {
   'x-mode': el => {
     const mode = el.dataset.v;
     const ms = members();
-    const included = ms.filter(m => d.parts[m.id]).map(m => m.id);
+    // in "Adjust", 0 extra still means "in the split"
+    const included = ms.filter(m => (d.mode === 'adjust' ? m.id in d.parts : d.parts[m.id])).map(m => m.id);
     const ids = included.length ? included : ms.map(m => m.id);
     d.mode = mode;
     if (mode === 'equal') d.parts = Object.fromEntries(ids.map(id => [id, 1]));
@@ -366,7 +374,9 @@ export function parseContext(extra = {}) {
     id: g.id, name: g.kind === 'direct' ? '' : g.name, kind: g.kind, currency: g.currency,
     members: S.groupMembers(g.id).map(m => ({ id: m.id, name: m.name, isMe: S.myMemberId(g.id) === m.id })),
   }));
-  return { groups, today: new Date(), defaultGroupId: S.state.settings.lastGroup, ...extra };
+  // "everyone" with no group named = the last group used, or the most recent one
+  const last = groups.find(g => g.id === S.state.settings.lastGroup && g.kind === 'group');
+  return { groups, today: new Date(), defaultGroupId: (last || S.liveGroups('group')[0])?.id || null, ...extra };
 }
 
 /** Returns true if the text was handled (sheet opened / inbox). `inGroup` = typed on a group's page. */

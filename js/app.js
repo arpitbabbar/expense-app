@@ -2,7 +2,7 @@
 import * as S from './store.js';
 import { CATEGORIES } from './parser.js';
 import { CURRENCIES } from './money.js';
-import { esc, icon, money, $, openSheet, updateSheet, closeSheet, sheetOpen, toast, undoBar, runUndo, avatar, niceDate, monthName, isoOf, ago } from './ui.js';
+import { esc, icon, money, $, openSheet, updateSheet, closeSheet, sheetOpen, sheetLocked, toast, undoBar, runUndo, avatar, niceDate, monthName, isoOf, ago } from './ui.js';
 import * as X from './expense.js';
 import * as ST from './settle.js';
 import * as CAP from './capture.js';
@@ -13,7 +13,7 @@ import { aiAvailable } from './ai.js';
 
 const EXAMPLES = ['450 lunch with rahul', 'amit paid 3k cab goa', '1200 dinner everyone', 'chai 40', '500 movie for neha', 'kal 2.5k groceries'];
 let spendMonth = null; // [year, month]
-let groupTab = 'expenses';
+let groupTab = 'expenses', tabGroup = null;
 
 /* =====================================================================
    Router
@@ -28,7 +28,7 @@ function render() {
   let html;
   switch (page) {
     case 'groups': html = groupsScreen(); break;
-    case 'group': html = S.state.groups[arg] && !S.state.groups[arg].deleted ? groupScreen(arg) : groupsScreen(); break;
+    case 'group': html = S.state.groups[arg] && !S.state.groups[arg].deleted && !S.iLeft(arg) ? groupScreen(arg) : groupsScreen(); break;
     case 'spending': html = spendingScreen(); break;
     case 'settings': html = settingsScreen(); break;
     case 'inbox': html = CAP.renderInbox(); break;
@@ -42,7 +42,12 @@ function render() {
     if (el) { el.value = keep.v; el.focus(); try { el.setSelectionRange(keep.s, keep.s); } catch (e) { /* not a text box */ } }
   }
 }
-addEventListener('hashchange', () => { window.scrollTo(0, 0); render(); });
+addEventListener('hashchange', () => {
+  window.scrollTo(0, 0);
+  if (sheetOpen() && !sheetLocked()) closeSheet();   // Back / new page: the sheet belongs to the old page
+  if (route()[0] !== 'spending') spendMonth = null;
+  render();
+});
 
 /* =====================================================================
    Home
@@ -87,7 +92,7 @@ function friendRow(f) {
   const other = Object.entries(f.other).filter(([, v]) => v).map(([c, v]) => money(v, c, { sign: true })).join(' · ');
   return `<button class="row-card" data-action="friend" data-key="${esc(f.key)}">${avatar(f.name)}
     <span class="grow"><strong>${esc(f.name)}</strong><span class="muted small">${f.groups.length > 1 ? `${f.groups.length} groups` : esc(groupLabel(f.groups[0]?.gid))}${other ? ' · ' + other : ''}</span></span>
-    ${f.total ? `<span class="bal ${f.total > 0 ? 'pos' : 'neg'}"><small>${f.total > 0 ? 'owes you' : 'you owe'}</small>${money(Math.abs(f.total))}</span>` : '<span class="muted small">settled</span>'}</button>`;
+    ${f.total ? `<span class="bal ${f.total > 0 ? 'pos' : 'neg'}"><small>${f.total > 0 ? 'owes you' : 'you owe'}</small>${money(Math.abs(f.total))}</span>` : other ? '' : '<span class="muted small">settled</span>'}</button>`;
 }
 const groupLabel = gid => { const g = S.state.groups[gid]; return !g ? '' : g.kind === 'direct' ? 'Just you two' : g.name; };
 
@@ -176,6 +181,7 @@ function groupScreen(gid) {
   const ms = S.groupMembers(gid);
   const title = g.kind === 'direct' ? (ms.find(m => m.id !== me)?.name || g.name) : g.name;
   const tabs = g.kind === 'personal' ? [] : [['expenses', 'Expenses'], ['balances', 'Balances'], ['activity', 'Activity']];
+  if (tabGroup !== gid) { tabGroup = gid; groupTab = 'expenses'; }   // each group opens on Expenses
   if (!tabs.find(t => t[0] === groupTab)) groupTab = 'expenses';
   return `
   <div class="top-bar"><button class="icon-btn" data-action="back" aria-label="Back">${icon('arrow-left')}</button>
@@ -303,8 +309,9 @@ function settingsScreen() {
   return `
   <header class="page-head"><h1>Settings</h1></header>
   <div class="card"><h2>You</h2>
-    <label class="field">Your name (friends see this)<input data-setting="name" value="${esc(p.name)}" maxlength="30" autocomplete="name"></label>
-    <label class="field">Your UPI ID (so friends can pay you in one tap)<input data-setting="upi" value="${esc(p.upi)}" placeholder="name@okhdfcbank" autocapitalize="off" spellcheck="false"></label>
+    <label class="field">Your name (friends see this)<input id="set-name" data-setting="name" value="${esc(p.name)}" maxlength="30" autocomplete="name"></label>
+    <label class="field">Your UPI ID (so friends can pay you in one tap)<input id="set-upi" data-setting="upi" value="${esc(p.upi)}" placeholder="name@okhdfcbank" autocapitalize="off" spellcheck="false">
+      <small class="err" id="upi-err" hidden>That doesn't look like a UPI ID (name@bank)</small></label>
   </div>
   ${accountCard()}
   <div class="card"><h2>Less typing</h2>
@@ -374,7 +381,8 @@ function groupSettingsSheet(gid) {
   ${g.kind === 'group' ? `<div class="name-row"><input class="emoji-input" maxlength="4" value="${esc(g.emoji)}" data-gset="emoji" data-gid="${gid}" placeholder="🙂"><input value="${esc(g.name)}" data-gset="name" data-gid="${gid}" maxlength="40"></div>` : ''}
   <label class="set-row">${icon('split')}<span class="grow">Simplify debts<small class="muted">Fewest payments overall. Off = everyone pays the person they actually owe.</small></span>
     <input type="checkbox" class="switch" data-gset="simplify" data-gid="${gid}" ${g.simplify !== false ? 'checked' : ''}></label>
-  <label class="field">Currency<select data-gset="currency" data-gid="${gid}">${[...new Set([g.currency, ...Object.keys(CURRENCIES)])].map(c => `<option ${c === g.currency ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+  ${S.groupEntries(gid, { withDeleted: true }).length ? `<p class="set-row">${icon('banknote')}<span class="grow">Currency: ${esc(g.currency)}<small class="muted">Fixed once there are expenses. For spends in another currency, pick it on the expense.</small></span></p>`
+    : `<label class="field">Currency<select data-gset="currency" data-gid="${gid}">${[...new Set([g.currency, ...Object.keys(CURRENCIES)])].map(c => `<option ${c === g.currency ? 'selected' : ''}>${c}</option>`).join('')}</select></label>`}
   ${g.kind === 'group' ? `<button class="set-row" data-action="people" data-gid="${gid}">${icon('users')}<span class="grow">People<small class="muted">${ms.length} in the group · add, invite or remove</small></span>${icon('chevron-right')}</button>` : ''}
   <h3>More</h3>
   <button class="set-row" data-action="export-csv" data-gid="${gid}">${icon('file-spreadsheet')}<span class="grow">Export to CSV (Excel / Sheets)</span></button>
@@ -447,7 +455,7 @@ function friendSheet(key) {
   const f = S.friends().find(x => x.key === key);
   if (!f) return;
   openSheet(`<div class="sheet-head">${avatar(f.name, { size: 'lg' })}<h2>${esc(f.name)}</h2></div>
-  <p>${f.total > 0 ? `Owes you <strong class="pos">${money(f.total)}</strong> in total` : f.total < 0 ? `You owe <strong class="neg">${money(-f.total)}</strong> in total` : 'All settled'}</p>
+  <p>${f.total > 0 ? `Owes you <strong class="pos">${money(f.total)}</strong> in total` : f.total < 0 ? `You owe <strong class="neg">${money(-f.total)}</strong> in total` : Object.values(f.other).some(Boolean) ? '' : 'All settled'}</p>
   <div class="list">${f.groups.map(x => `<div class="plan-row"><span class="grow">${esc(groupLabel(x.gid))}</span>
     <span class="bal ${x.amount > 0 ? 'pos' : 'neg'}">${money(Math.abs(x.amount), x.currency)}</span>
     <button class="btn small ${x.amount < 0 ? 'primary' : ''}" data-action="settle" data-gid="${x.gid}" data-from="${x.amount < 0 ? S.myMemberId(x.gid) : x.memberId}" data-to="${x.amount < 0 ? x.memberId : S.myMemberId(x.gid)}" data-amount="${Math.abs(x.amount)}">${x.amount < 0 ? 'Pay' : 'Settle'}</button></div>`).join('')}</div>
@@ -471,7 +479,7 @@ function onboarding() {
     <p class="muted">Split with friends and track your own spending, in one place. Type expenses like texts; payments from your bank can file themselves.</p></div>
     <form data-form="welcome"><label class="field">Your name<input name="name" required maxlength="30" autocomplete="name" placeholder="What friends call you"></label>
     <label class="field">Your UPI ID (optional, lets friends pay you in one tap)<input name="upi" placeholder="name@okhdfcbank" autocapitalize="off" spellcheck="false"></label>
-    <button class="btn primary block" style="margin-top:16px">Let's go</button></form>`);
+    <button class="btn primary block" style="margin-top:16px">Let's go</button></form>`, { locked: true });
 }
 
 /* ---------- joining from an invite link: #/join/CODE ---------- */
@@ -515,10 +523,14 @@ const actions = {
   ...X.actions, ...ST.actions, ...CAP.actions,
   nav: el => { location.hash = el.dataset.to; },
   back: () => (history.length > 1 ? history.back() : (location.hash = '#/home')),
-  'modal-close': () => closeSheet(),
+  'modal-close': () => { if (!sheetLocked()) closeSheet(); },
   undo: () => runUndo(),
   add: el => X.openExpense(el.dataset.gid ? { groupId: el.dataset.gid, payerId: S.myMemberId(el.dataset.gid) } : {}),
-  'add-with': el => { closeSheet(); const g = S.directGroupWith(el.dataset.name); X.openExpense({ groupId: g.id }); },
+  'add-with': el => {   // the 1:1 is only made when the expense is saved
+    closeSheet();
+    const g = S.findDirect(el.dataset.name);
+    X.openExpense(g ? { groupId: g.id } : { groupId: '__new', newDirect: el.dataset.name, payerId: '__me', parts: { __me: 1, __friend: 1 } });
+  },
   'edit-entry': (el, ev) => { if (ev.target.closest('[data-action="restore"]')) return; const e = S.state.entries[el.dataset.id]; if (e.deleted) return; if (e.type === 'payment') return actions['edit-payment'](el); X.openExpense({ id: el.dataset.id }); },
   'edit-payment': el => {
     const e = S.state.entries[el.dataset.id];
@@ -539,7 +551,9 @@ const actions = {
     const plan = S.groupPlan(gid);
     const mine = plan.filter(p => p.from === me || p.to === me);
     if (mine.length === 1) return ST.openSettle({ gid, ...mine[0] });
-    groupTab = 'balances'; render();
+    closeSheet();
+    if (location.hash !== '#/group/' + gid) location.hash = '#/group/' + gid;
+    tabGroup = gid; groupTab = 'balances'; render();
   },
   invite: async el => {
     const g = S.state.groups[el.dataset.gid];
@@ -560,8 +574,9 @@ const actions = {
     if (!confirm(`Remove ${m.name} from ${g.name}?\n\nTheir past expenses stay as they are.${m.userId ? ` ${m.name} will no longer see the group.` : ''}`)) return;
     const r = S.removeMember(m.id);
     if (r.error) {
+      const p = S.groupPlan(m.groupId).find(x => x.from === m.id || x.to === m.id);   // this person's own payment
       return peopleSheet(m.groupId, `<div class="card note-warn">${icon('circle-alert')} <span class="grow">${esc(m.name)} ${r.balance > 0 ? 'is owed' : 'owes'} ${money(Math.abs(r.balance), g.currency)}. Settle up first, then remove.</span>
-        <button class="btn small" data-action="settle-pick" data-gid="${m.groupId}">Settle up</button></div>`);
+        ${p ? `<button class="btn small" data-action="settle" data-gid="${m.groupId}" data-from="${p.from}" data-to="${p.to}" data-amount="${p.amount}">Settle up</button>` : ''}</div>`);
     }
     peopleSheet(m.groupId);
     undoBar(`${m.name} removed`, () => { S.restoreMember(m.id); if (sheetOpen()) peopleSheet(m.groupId); });
@@ -592,7 +607,7 @@ const actions = {
   theme: el => { S.state.settings.theme = el.dataset.v; S.save(); applyLook(); },
   accent: el => { S.state.settings.accent = el.dataset.v; S.save(); applyLook(); },
   backup: () => download(`${APP_NAME.toLowerCase()}-backup-${S.today()}.json`, JSON.stringify(S.state), 'application/json'),
-  erase: () => { if (confirm('Erase all data on this phone? (Anything synced to your account stays there.)')) { S.replaceState({}); location.hash = '#/home'; onboarding(); } },
+  erase: () => { if (confirm('Erase all data on this phone? (Anything synced to your account stays there.)')) { S.replaceState({}); applyLook(); location.hash = '#/home'; onboarding(); } },
   'import-open': () => openSheet(`<div class="sheet-head"><h2>Import from Splitwise</h2></div><ol class="muted">
       <li>In Splitwise (website or app), open the group → <b>Settings</b> → <b>Export as spreadsheet</b>.</li><li>Pick that CSV file below. It becomes a new group here with the same balances.</li></ol>
       <label class="btn primary block">${icon('upload')} Choose CSV file<input type="file" accept=".csv,text/csv" data-file="splitwise" hidden></label>`),
@@ -743,6 +758,10 @@ document.addEventListener('input', ev => {
   const el = ev.target;
   if (X.onInput(el) || ST.onInput(el)) return;
   if (el.dataset.setting === 'name' || el.dataset.setting === 'upi') {
+    const bad = el.dataset.setting === 'upi' && el.value.trim() && !ST.validUpi(el.value.trim());
+    const errEl = document.getElementById('upi-err'); if (errEl && el.dataset.setting === 'upi') errEl.hidden = !bad;
+    if (bad) return;
+    if (el.dataset.setting === 'name' && !el.value.trim()) return;
     S.state.profile[el.dataset.setting] = el.value.trim();
     clearTimeout(el._t);
     el._t = setTimeout(() => {
@@ -766,7 +785,7 @@ document.addEventListener('change', ev => {
     const file = el.files[0];
     file.text().then(text => {
       if (el.dataset.file === 'restore') {
-        try { const s = JSON.parse(text); if (s.v !== 1) throw new Error(); if (confirm('Replace everything on this phone with this backup?')) { S.replaceState(s); toast('Restored'); } }
+        try { const s = JSON.parse(text); if (s.v !== 1) throw new Error(); if (confirm('Replace everything on this phone with this backup?')) { S.replaceState(s); applyLook(); toast('Restored'); } }
         catch (e) { toast('That isn\'t a backup file from this app'); }
       } else {
         const r = importSplitwiseCsv(text, file.name.replace(/\.csv$/i, '').replace(/_\d{4}-\d{2}-\d{2}.*$/, '').replace(/[_-]+/g, ' ').trim());
@@ -779,7 +798,7 @@ document.addEventListener('change', ev => {
     el.value = '';
   }
 });
-document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && sheetOpen()) closeSheet(); });
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && sheetOpen() && !sheetLocked()) closeSheet(); });
 
 function applyLook() {
   const st = S.state.settings;

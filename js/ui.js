@@ -10,10 +10,11 @@ export const $ = sel => document.querySelector(sel);
 
 /* ---------- bottom sheet ---------- */
 let onClose = null;
-export function openSheet(html, { onClose: cb = null, wide = false } = {}) {
+export function openSheet(html, { onClose: cb = null, wide = false, locked = false } = {}) {
   const m = $('#modal');
   $('#modal-body').innerHTML = html;
   m.classList.remove('hidden');
+  m.classList.toggle('locked', locked);   // locked: only the sheet's own button closes it (welcome)
   m.querySelector('.modal-sheet').classList.toggle('wide', wide);
   document.body.classList.add('no-scroll');
   onClose = cb;
@@ -27,6 +28,7 @@ export function closeSheet() {
   if (cb) cb();
 }
 export const sheetOpen = () => !$('#modal').classList.contains('hidden');
+export const sheetLocked = () => sheetOpen() && $('#modal').classList.contains('locked');
 
 /* ---------- toast + undo ---------- */
 let toastTimer;

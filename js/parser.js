@@ -233,8 +233,14 @@ export function parseExpense(text, ctx = {}) {
     if (new RegExp(String.raw`\b(?:with|for|by|and) ${esc(w)}\b`).test(s) && !FILLER.has(w) && !ALL_WORDS.has(w) && !CAT_WORD[w] && !matchMember(w, gm) && !/\d/.test(w) && w.length > 2 && !looksLikeThing(w)) unknown.push(w);
   }
 
+  // "450 lunch with kabir" and no Kabir anywhere yet: a new friend, not a personal spend
+  // ("for X" is often a thing: "for home", "for the party", so only "with X" / "and X" count)
+  const withNames = unknown.filter(w => new RegExp(String.raw`\b(?:with|and) ${esc(w)}\b`).test(s));
+  if (!group && withNames.length && !personalFlag) split = 'equal';
+
   /* ---- description ---- */
   let rest = s;
+  for (const w of withNames) rest = rest.replace(new RegExp(String.raw`\b(?:with |and )?${esc(w)}\b`, 'g'), ' ');
   for (const f of found) rest = rest.replace(new RegExp(String.raw`\b${esc(f.word)}\b`, 'g'), ' ');
   if (payerWord) rest = rest.replace(new RegExp(String.raw`\b${esc(payerWord)}\b`, 'g'), ' ');
   for (const w of forWords) rest = rest.replace(new RegExp(String.raw`\b${esc(w)}\b`, 'g'), ' ');

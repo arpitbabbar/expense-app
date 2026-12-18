@@ -230,3 +230,12 @@ test('"main aur amit" = just the two of us; "I paid … and amit paid …" keeps
   assert.equal(d.payerId, 'm1');
   assert.equal(d.complex, true);                      // two amounts: the AI helper takes it
 });
+
+test('"lunch with kabir" (nobody called Kabir yet) is a new friend, "for home" is not', () => {
+  const ctx = { groups: [{ id: 'g', name: 'Goa', kind: 'group', currency: 'INR', members: [{ id: 'm', name: 'Arpit', isMe: true }, { id: 'a', name: 'Amit' }] }], today: new Date(2026, 11, 18) };
+  const k = parseExpense('450 lunch with kabir', ctx);
+  assert.equal(k.split, 'equal'); assert.deepEqual(k.unknown, ['kabir']); assert.equal(k.desc, 'Lunch');
+  const h = parseExpense('groceries 500 for home', ctx);
+  assert.equal(h.split, 'personal');
+  assert.equal(parseExpense('900 dinner with amit and priya', ctx).desc, 'Dinner');
+});
