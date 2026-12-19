@@ -375,6 +375,20 @@ input.switch:checked::after { transform: translateX(20px); }
   width: max-content; max-width: calc(100vw - 32px); text-align: center; box-shadow: var(--shadow);
 }
 .toast.show { transform: translate(-50%, 0); }
+.toast .spinner { margin-right: 9px; vertical-align: -3px; }
+
+/* loaders */
+@keyframes spin { to { transform: rotate(360deg); } }
+.spinner { display: inline-block; width: 16px; height: 16px; flex: none; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin 0.7s linear infinite; }
+.btn.is-busy { opacity: 0.85; cursor: progress; }
+.btn.is-busy .i { display: none; }
+.icon-btn.is-busy .spinner, .row-card.is-busy .spinner { margin: 0 6px; }
+.sync-badge.syncing .i { animation: spin 1s linear infinite; }
+.loading-block { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 28px 0 18px; color: var(--muted); }
+.loading-block .spinner { width: 28px; height: 28px; border-width: 3px; color: var(--accent-ink); }
+.code-input { font-size: 1.6rem; letter-spacing: 0.5em; text-align: center; font-variant-numeric: tabular-nums; padding-left: 0.5em; }
+.code-links { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; }
+.code-links .link-btn:disabled { color: var(--muted); cursor: default; }
 .snackbar {
   position: fixed; left: 12px; right: 12px; max-width: 560px; margin: 0 auto; z-index: 55; bottom: calc(84px + env(safe-area-inset-bottom));
   display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 4px 4px 16px; border-radius: 16px; font-weight: 650;
@@ -382,7 +396,7 @@ input.switch:checked::after { transform: translateX(20px); }
 }
 .snackbar.hidden { display: none; }
 .snackbar button { background: transparent; border: none; color: var(--accent-ink); font: inherit; font-weight: 800; padding: 10px 14px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } .spinner, .sync-badge.syncing .i { animation-duration: 2s; } }
 
 /* People sheet */
 .avatar-btn { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; color: inherit; }

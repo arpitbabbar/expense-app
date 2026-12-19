@@ -392,11 +392,12 @@ export async function quickAdd(text, { inGroup = null, onBank = null } = {}) {
   let viaAi = false;
   const shaky = p.complex || !p.amount || p.unknown.length || p.confidence < 0.7;
   if (shaky && aiAvailable()) {
-    toast('Asking the AI helper…');
+    const hide = toast('Reading it with the AI helper…', { loading: true });
     try {
       const a = await aiParse(text, ctx);
       if (a && a.amount) { p = a; viaAi = true; }
     } catch (e) { /* keep the local guess */ }
+    hide();
   }
   if (inGroup && !p.groupId) { p.groupId = inGroup; p.split = 'equal'; p.memberIds = S.groupMembers(inGroup).map(m => m.id); p.payerId = S.myMemberId(inGroup); }
   openExpense(draftFrom(p, text, viaAi));
@@ -406,11 +407,12 @@ export async function quickAdd(text, { inGroup = null, onBank = null } = {}) {
 /** Receipt / UPI screenshot → shrink on the phone → AI helper → pre-filled sheet. */
 export async function scanImage(file, { inGroup = null } = {}) {
   if (!aiAvailable()) return toast('Sign in (Settings) to scan receipts');
-  toast('Reading the picture…');
+  const hide = toast('Reading the picture…', { loading: true });
   try {
     const dataUrl = await shrink(file, 1280);
     const ctx = parseContext(inGroup ? { defaultGroupId: inGroup } : {});
     const p = await aiParse('Read this receipt or payment screenshot.', ctx, dataUrl);
+    hide();
     if (!p || !p.amount) return toast('Couldn\'t find an amount in that picture');
     if (inGroup && !p.groupId) { p.groupId = inGroup; p.split = 'equal'; p.memberIds = S.groupMembers(inGroup).map(m => m.id); p.payerId = S.myMemberId(inGroup); }
     openExpense(draftFrom(p, '', true));

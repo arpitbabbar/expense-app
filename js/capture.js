@@ -123,8 +123,8 @@ function setupHtml() {
     <label class="field">Your personal capture link (keep it secret, like a password)
       <input readonly value="${esc(link)}" onclick="this.select()"></label>
     <div class="btn-row"><button class="btn small" data-action="capture-copy">${icon('copy')} Copy link</button>
-      <button class="btn small ghost" data-action="capture-make-link">${icon('refresh-cw')} New link</button>
-      <button class="btn small danger-ghost" data-action="capture-stop">Turn off</button></div>
+      <button class="btn small ghost" data-action="capture-make-link" data-busy="Making your link…">${icon('refresh-cw')} New link</button>
+      <button class="btn small danger-ghost" data-action="capture-stop" data-busy="Turning off…">Turn off</button></div>
 
     <details class="howto"><summary>${icon('smartphone')} iPhone (Shortcuts app, 2 minutes)</summary><ol>
       <li>Open <b>Shortcuts</b> → <b>Automation</b> → <b>+</b> → <b>Message</b>.</li>
@@ -140,7 +140,7 @@ function setupHtml() {
       <li>Action: HTTP <b>POST</b> to your link with JSON body <code>{"text": "%message%"}</code> (the app shows the right placeholder for the SMS text).</li>
       <li>Done. Only payment messages are kept; OTPs and everything else are thrown away.</li></ol></details>
     <p class="muted small">${icon('shield-check')} Messages are kept on the server only until your phone picks them up, then deleted. OTP messages are refused.</p>`
-    : `<button class="btn primary" data-action="capture-make-link">${icon('link')} Make my capture link</button>`}`;
+    : `<button class="btn primary" data-action="capture-make-link" data-busy="Making your link…">${icon('link')} Make my capture link</button>`}`;
 }
 
 /** Shared text from another app (Android share sheet → ?share=1&text=…). */

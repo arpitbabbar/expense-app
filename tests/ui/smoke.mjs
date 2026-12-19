@@ -231,6 +231,42 @@ try {
     assert.doesNotMatch(await b.text('#app'), /Restore/);
   });
 
+  await step('loaders: sending a code, the code screen, a wrong code', async () => {
+    // Fake a slow Supabase: "send code" succeeds after 1.2 s, "verify" says the code is wrong
+    await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { window.__fakeAuth = true; const real = window.fetch; window.fetch = async (u, o) => {
+      const s = String(u && u.url || u);
+      if (!/\\/auth\\/v1\\/(otp|verify)/.test(s)) return real(u, o);
+      await new Promise(r => setTimeout(r, 1200));
+      const ok = /otp/.test(s), body = ok ? {} : { code: 403, error_code: 'otp_expired', msg: 'Token has expired or is invalid' };
+      return new Response(JSON.stringify(body), { status: ok ? 200 : 403, headers: { 'content-type': 'application/json' } });
+    }; })()` });
+    await b.goto(URL + '?fake-auth#/settings');   // a new page load, so the fake is in place
+    assert.equal(await b.eval('window.__fakeAuth === true'), true, 'fake auth not installed: stop before touching the real server');
+    await b.click('[data-action=login]');
+    await b.type('[data-form=login-email] [name=email]', 'Test@Example.com');
+    await b.eval(`document.querySelector('[data-form=login-email]').requestSubmit()`);
+    await sleep(250);
+    assert.match(await b.text('[data-form=login-email] button'), /Sending code/);
+    assert.equal(await b.eval(`document.querySelector('[data-form=login-email] button').disabled`), true);
+    await shot('17-sending-code');
+    const until = async (re, ms = 8000) => { for (let t = 0; t < ms && !re.test(await b.text('#modal-body')); t += 200) await sleep(200); };
+    await until(/Enter the code/);
+    assert.match(await b.text('#modal-body'), /Enter the code[\s\S]*test@example\.com/);
+    assert.match(await b.text('[data-action=resend-code]'), /Resend code in \d+s/);
+    assert.equal(await b.eval(`document.querySelector('[data-action=resend-code]').disabled`), true);
+    await shot('18-code-screen');
+    await b.type('.code-input', '12a3456');   // non-digits dropped, sends itself at 6 digits
+    await sleep(250);
+    assert.equal(await b.eval(`document.querySelector('.code-input').value`), '123456');
+    assert.match(await b.text('[data-form=login-code] button'), /Checking/);
+    await until(/wrong or has expired/);
+    assert.match(await b.text('#modal-body'), /wrong or has expired/);
+    assert.equal(await b.eval(`document.querySelector('.code-input').value`), '');
+    await b.click('[data-action=code-other-email]');
+    assert.match(await b.text('#modal-body'), /We'll email you a 6-digit code/);
+    await b.click('[data-action=modal-close]');
+  });
+
   await step('light theme', async () => {
     await b.scheme(false);
     await b.goto(URL + '#/home');

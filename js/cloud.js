@@ -28,7 +28,7 @@ export const cloud = {
   error: () => errorMsg,
   onChange: fn => changeFns.add(fn),
   init, sendCode, verifyCode, addEmail, verifyAddEmail, startMerge, finishMerge, signOut, deleteAccount,
-  sync, queue, invoke, preview, join, claimInvites, resetInvite, newCaptureToken, stopCapture, inviteCode,
+  sync, idle, queue, invoke, preview, join, claimInvites, resetInvite, newCaptureToken, stopCapture, inviteCode,
 };
 
 async function init() {
@@ -197,6 +197,12 @@ function queue() {
   if (!db || !user) return;
   clearTimeout(debounce);
   debounce = setTimeout(sync, 1500);
+}
+
+/** Resolves once no sync is running (and none is queued right after). */
+async function idle() {
+  await new Promise(r => setTimeout(r, 50));
+  while (running || again) await new Promise(r => setTimeout(r, 150));
 }
 
 async function sync() {

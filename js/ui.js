@@ -31,13 +31,28 @@ export const sheetOpen = () => !$('#modal').classList.contains('hidden');
 export const sheetLocked = () => sheetOpen() && $('#modal').classList.contains('locked');
 
 /* ---------- toast + undo ---------- */
-let toastTimer;
-export function toast(msg) {
+let toastTimer, toastId = 0;
+/** Short message at the top. `{ loading: true }` keeps it up with a spinner until the returned function is called. */
+export function toast(msg, { loading = false } = {}) {
   const t = $('#toast');
-  t.textContent = msg;
+  const id = ++toastId;
+  t.innerHTML = (loading ? '<span class="spinner"></span>' : '') + esc(msg);
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
+  const hide = () => { if (id === toastId) t.classList.remove('show'); };
+  if (!loading) toastTimer = setTimeout(hide, 2400);
+  return hide;
+}
+
+/** While `promise` runs: the button shows a spinner (and `data-busy` text if it has one), and can't be tapped again. */
+export function busy(el, promise) {
+  if (!el || !promise?.then) return promise;
+  const html = el.innerHTML;
+  el.classList.add('is-busy'); el.disabled = true; el.setAttribute('aria-busy', 'true');
+  el.innerHTML = '<span class="spinner"></span>' + (el.dataset.busy ? esc(el.dataset.busy) : html);
+  const done = () => { if (!el.isConnected) return; el.classList.remove('is-busy'); el.disabled = false; el.removeAttribute('aria-busy'); el.innerHTML = html; };
+  promise.then(done, done);
+  return promise;
 }
 let undoTimer, undoFn;
 export function undoBar(msg, fn) {

@@ -2,7 +2,7 @@
 import * as S from './store.js';
 import { CATEGORIES } from './parser.js';
 import { CURRENCIES } from './money.js';
-import { esc, icon, money, $, openSheet, updateSheet, closeSheet, sheetOpen, sheetLocked, toast, undoBar, runUndo, avatar, niceDate, monthName, isoOf, ago } from './ui.js';
+import { esc, icon, money, $, openSheet, updateSheet, closeSheet, sheetOpen, sheetLocked, toast, busy, undoBar, runUndo, avatar, niceDate, monthName, isoOf, ago } from './ui.js';
 import * as X from './expense.js';
 import * as ST from './settle.js';
 import * as CAP from './capture.js';
@@ -345,13 +345,14 @@ function accountCard() {
     <p>${cloud.isAnon() ? `Joined without email. <span class="muted">Add an email so you never lose access.</span>` : `Signed in as <b>${esc(cloud.email())}</b>`}</p>
     <p class="muted small">${syncText()}</p>
     <div class="btn-row">${cloud.isAnon() ? `<button class="btn small primary" data-action="add-email">${icon('mail')} Add email</button>` : ''}
-      <button class="btn small" data-action="sync-now">${icon('refresh-cw')} Sync now</button>
-      <button class="btn small ghost" data-action="logout">${icon('log-out')} Sign out</button>
+      ${cloud.status() === 'syncing' ? `<button class="btn small is-busy" disabled><span class="spinner"></span> Syncing…</button>` : `<button class="btn small" data-action="sync-now">${icon('refresh-cw')} Sync now</button>`}
+      <button class="btn small ghost" data-action="logout" data-busy="Signing out…">${icon('log-out')} Sign out</button>
       <button class="btn small danger-ghost" data-action="delete-account">Delete account</button></div></div>`;
 }
 function syncText() {
   const st = cloud.status();
   if (st === 'error') return 'Sync problem: ' + esc(cloud.error());
+  if (st === 'syncing') return 'Syncing…';
   if (st === 'offline') return 'Offline. Changes are saved here and sent when you\'re back online.';
   const t = S.state.cloud?.lastSync;
   return t ? `Last synced ${ago(t)}` : 'Not synced yet';
@@ -402,7 +403,7 @@ function peopleSheet(gid, note = '') {
     <input name="email" type="email" placeholder="Email (optional)" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Email">
     <button class="btn small primary">${icon('user-plus')} Add</button></form>
   <p class="muted small">With an email, they see this group as soon as they sign in with it. Without one, send the invite link and they tap their name.</p>
-  <button class="btn block" data-action="invite" data-gid="${gid}">${icon('link')} Share invite link</button>
+  <button class="btn block" data-action="invite" data-gid="${gid}" data-busy="Getting the link…">${icon('link')} Share invite link</button>
   <div class="list">${ms.map(m => `<div class="member-row">${avatar(m.name, { you: m.id === me, size: 'sm' })}
     <span class="grow"><strong>${esc(m.id === me ? m.name + ' (you)' : m.name)}</strong><span class="muted small">${status(m)}${balTxt(m.id)}</span></span>
     ${m.id !== me ? `<button class="icon-btn small" data-action="member-edit" data-id="${m.id}" aria-label="Edit ${esc(m.name)}">${icon('pencil')}</button>
@@ -462,16 +463,31 @@ function friendSheet(key) {
   <div class="btn-row"><button class="btn" data-action="add-with" data-name="${esc(f.name)}">${icon('plus')} Add an expense with ${esc(f.name.split(' ')[0])}</button></div>`);
 }
 
+let codeSentAt = 0, resendTimer;
 function loginSheet(step = 'email', err = '', email = '') {
   updateOrOpen(step === 'email' ? `<div class="sheet-head"><h2>Sign in</h2></div>
     <p class="muted">We'll email you a 6-digit code. No password.</p>
-    <form data-form="login-email"><label class="field">Email<input name="email" type="email" required autocomplete="email" value="${esc(email)}"></label>
-    ${err ? `<p class="err">${esc(err)}</p>` : ''}<button class="btn primary block" style="margin-top:14px">Send code</button></form>`
+    <form data-form="login-email"><label class="field">Email<input name="email" type="email" required autocomplete="email" autocapitalize="off" spellcheck="false" value="${esc(email)}"></label>
+    ${err ? `<p class="err">${esc(err)}</p>` : ''}<button class="btn primary block" style="margin-top:14px" data-busy="Sending code…">Send code</button></form>`
     : `<div class="sheet-head"><h2>Enter the code</h2></div>
     ${step === 'merge' ? `<p>You already have an account with this email. Sign in to it: the groups on this phone come with you.</p>` : ''}
-    <p class="muted">Sent to <b>${esc(email)}</b>. Check spam if it's not there.</p>
-    <form data-form="login-code" data-email="${esc(email)}" data-kind="${step}"><label class="field">Code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required></label>
-    ${err ? `<p class="err">${esc(err)}</p>` : ''}<button class="btn primary block" style="margin-top:14px">Sign in</button></form>`);
+    <p class="muted">We sent a 6-digit code to <b>${esc(email)}</b>. It can take a minute; check spam too.</p>
+    <form data-form="login-code" data-email="${esc(email)}" data-kind="${step}"><label class="field">Code<input name="code" class="code-input" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" maxlength="10" required placeholder="••••••"></label>
+    ${err ? `<p class="err">${esc(err)}</p>` : ''}<button class="btn primary block" style="margin-top:14px" data-busy="${step === 'merge' ? 'Moving your groups…' : 'Checking…'}">${step === 'email_change' ? 'Confirm' : 'Sign in'}</button></form>
+    <div class="code-links"><button type="button" class="link-btn" data-action="code-other-email" data-kind="${step}" data-email="${esc(email)}">Use a different email</button>
+      <button type="button" class="link-btn" data-action="resend-code" data-kind="${step}" data-email="${esc(email)}" data-busy="Sending…">Resend code</button></div>`);
+  setTimeout(() => document.querySelector(step === 'email' ? '[data-form="login-email"] input' : '.code-input')?.focus(), 60);
+  if (step !== 'email') tickResend();
+}
+/** "Resend code in 42s": Supabase allows one code a minute per email. */
+function tickResend() {
+  clearTimeout(resendTimer);
+  const b = document.querySelector('[data-action="resend-code"]');
+  if (!b || b.classList.contains('is-busy')) return;
+  const left = Math.ceil((codeSentAt + 60000 - Date.now()) / 1000);
+  b.disabled = left > 0;
+  b.textContent = left > 0 ? `Resend code in ${left}s` : 'Resend code';
+  if (left > 0) resendTimer = setTimeout(tickResend, 1000);
 }
 
 function onboarding() {
@@ -482,11 +498,13 @@ function onboarding() {
     <button class="btn primary block" style="margin-top:16px">Let's go</button></form>`, { locked: true });
 }
 
+const loadingHtml = text => `<div class="loading-block"><span class="spinner"></span><span>${text}</span></div>`;
+
 /* ---------- joining from an invite link: #/join/CODE ---------- */
 async function joinFlow(code) {
   history.replaceState(null, '', location.pathname + '#/home');
   if (!cloud.configured()) return toast('Sharing isn\'t set up in this copy of the app');
-  openSheet(`<div class="welcome">${icon('users', 'xl ink')}<h2>Joining…</h2></div>`);
+  openSheet(loadingHtml('Opening the invite…'));
   try {
     S.state.settings.pendingJoin = code; S.save();
     if (!cloud.user()) {
@@ -494,7 +512,7 @@ async function joinFlow(code) {
       updateSheet(`<div class="welcome">${icon('users', 'xl ink')}<h2>You're invited</h2>
         <p class="muted">Sign in with your email to join. We send a 6-digit code; no password. It keeps you the same person on every phone.</p></div>
         <form data-form="login-email"><label class="field">Email<input name="email" type="email" required autocomplete="email" autocapitalize="off"></label>
-        <button class="btn primary block" style="margin-top:14px">Send code</button></form>`);
+        <button class="btn primary block" style="margin-top:14px" data-busy="Sending code…">Send code</button></form>`);
       return;
     }
     await cloud.claimInvites();
@@ -502,13 +520,14 @@ async function joinFlow(code) {
     if (!pv) { delete S.state.settings.pendingJoin; S.save(); updateSheet('<h2>Link not valid</h2><p class="muted">Ask for a fresh invite link.</p>'); return; }
     if (pv.joined) {
       delete S.state.settings.pendingJoin; S.save();
-      await cloud.sync();
+      updateSheet(loadingHtml(`Getting ${esc(pv.name)}…`));
+      await cloud.sync(); await cloud.idle();
       closeSheet(); location.hash = '#/group/' + pv.id; toast('You\'re in!'); return;
     }
     const free = pv.members.filter(m => !m.claimed && !m.reserved);
     const guess = S.state.profile.name.trim().toLowerCase();
     free.sort((a, b) => (b.name.trim().toLowerCase() === guess) - (a.name.trim().toLowerCase() === guess));
-    const newForm = `<form data-form="join-new" data-code="${esc(code)}" class="inline-form"><input name="name" placeholder="Your name" value="${esc(S.state.profile.name)}" maxlength="30" required aria-label="Your name"><button class="btn primary small">Join</button></form>`;
+    const newForm = `<form data-form="join-new" data-code="${esc(code)}" class="inline-form"><input name="name" placeholder="Your name" value="${esc(S.state.profile.name)}" maxlength="30" required aria-label="Your name"><button class="btn primary small" data-busy="Joining…">Join</button></form>`;
     updateSheet(`<div class="sheet-head"><h2>Join ${esc(pv.emoji || '')} ${esc(pv.name)}</h2></div>
       ${free.length ? `<p>Tap your name</p><div class="list">${free.map(m => `<button class="row-card" data-action="join-as" data-code="${esc(code)}" data-id="${m.id}">${avatar(m.name)}<span class="grow"><strong>${esc(m.name)}</strong></span><span class="btn small primary">That's me</span></button>`).join('')}</div>
         <details class="join-other"><summary class="muted">I'm not in this list</summary>${newForm}</details>`
@@ -611,14 +630,29 @@ const actions = {
   'import-open': () => openSheet(`<div class="sheet-head"><h2>Import from Splitwise</h2></div><ol class="muted">
       <li>In Splitwise (website or app), open the group → <b>Settings</b> → <b>Export as spreadsheet</b>.</li><li>Pick that CSV file below. It becomes a new group here with the same balances.</li></ol>
       <label class="btn primary block">${icon('upload')} Choose CSV file<input type="file" accept=".csv,text/csv" data-file="splitwise" hidden></label>`),
-  'sync-now': () => cloud.sync(),
+  'sync-now': async () => {
+    if (!navigator.onLine) return toast('You\'re offline. Changes are saved here and sent when you\'re back online.');
+    await cloud.sync(); await cloud.idle();
+    const st = cloud.status();
+    toast(st === 'error' ? 'Sync problem: ' + cloud.error() : st === 'offline' ? 'You\'re offline' : 'All synced');
+  },
+  'resend-code': async el => {
+    const { email, kind } = el.dataset;
+    try {
+      if (kind === 'email_change') await cloud.addEmail(email);
+      else await cloud.sendCode(email, { create: kind !== 'merge' });
+      codeSentAt = Date.now();
+      loginSheet(kind, '', email); toast('New code sent');
+    } catch (e) { loginSheet(kind, e.message, email); }
+  },
+  'code-other-email': el => (el.dataset.kind === 'code' ? loginSheet('email', '', '') : actions['add-email']()),
   login: () => loginSheet(),
   logout: async () => { if (confirm('Sign out? Your data stays in your account.')) { await cloud.signOut(); render(); } },
   'delete-account': async () => {
     if (prompt('This deletes your account. In groups your name stays (unlinked) so friends\' balances stay right. Type DELETE to confirm.') !== 'DELETE') return;
     try { await cloud.deleteAccount(); toast('Account deleted'); onboarding(); } catch (e) { toast(e.message); }
   },
-  'add-email': () => updateOrOpen(`<div class="sheet-head"><h2>Add your email</h2></div><form data-form="add-email"><label class="field">Email<input name="email" type="email" required></label><button class="btn primary block" style="margin-top:14px">Send code</button></form>`),
+  'add-email': () => updateOrOpen(`<div class="sheet-head"><h2>Add your email</h2></div><form data-form="add-email"><label class="field">Email<input name="email" type="email" required></label><button class="btn primary block" style="margin-top:14px" data-busy="Sending code…">Send code</button></form>`),
   'join-as': async el => joinDo(el.dataset.code, el.dataset.id, null),
 };
 async function joinDo(code, memberId, name) {
@@ -694,27 +728,31 @@ const forms = {
     setTimeout(() => document.querySelector('[data-form="add-member"] input')?.focus(), 50);
   },
   'login-email': async (f, data) => {
-    const email = data.get('email').trim();
-    try { await cloud.sendCode(email); loginSheet('code', '', email); } catch (e) { loginSheet('email', e.message, email); }
+    const email = data.get('email').trim().toLowerCase();
+    try { await cloud.sendCode(email); codeSentAt = Date.now(); loginSheet('code', '', email); } catch (e) { loginSheet('email', e.message, email); }
   },
   'login-code': async (f, data) => {
     const email = f.dataset.email;
-    const btn = f.querySelector('button'); if (btn) btn.disabled = true;
     try {
       if (f.dataset.kind === 'email_change') await cloud.verifyAddEmail(email, data.get('code'));
       else await cloud.verifyCode(email, data.get('code'));
       let merged = 0;
       if (f.dataset.kind === 'merge') merged = await cloud.finishMerge();
       closeSheet();
-      toast(f.dataset.kind === 'email_change' ? 'Email added' : f.dataset.kind === 'merge' ? `Signed in. Your groups are all here${merged ? ' (and duplicates merged)' : ''}` : 'Signed in');
-      if (S.state.settings.pendingJoin) joinFlow(S.state.settings.pendingJoin);
+      const done = f.dataset.kind === 'email_change' ? 'Email added' : f.dataset.kind === 'merge' ? `Signed in. Your groups are all here${merged ? ' (and duplicates merged)' : ''}` : 'Signed in';
+      if (S.state.settings.pendingJoin) { toast(done); return joinFlow(S.state.settings.pendingJoin); }
+      if (f.dataset.kind === 'code') {   // first sync after signing in can take a few seconds
+        toast('Signed in. Getting your groups…', { loading: true });
+        await cloud.idle();
+        toast(cloud.status() === 'error' ? 'Signed in, but sync had a problem: ' + cloud.error() : done);
+      } else toast(done);
     } catch (e) { loginSheet(f.dataset.kind, e.message, email); }
   },
   'add-email': async (f, data) => {
     const email = data.get('email').trim().toLowerCase();
-    try { await cloud.addEmail(email); loginSheet('email_change', '', email); } catch (e) {
+    try { await cloud.addEmail(email); codeSentAt = Date.now(); loginSheet('email_change', '', email); } catch (e) {
       if (e.code !== 'exists') return toast(e.message);
-      try { await cloud.startMerge(email); loginSheet('merge', '', email); } catch (e2) { toast(e2.message); }
+      try { await cloud.startMerge(email); codeSentAt = Date.now(); loginSheet('merge', '', email); } catch (e2) { toast(e2.message); }
     }
   },
   'member-save': (f, data) => {
@@ -746,17 +784,23 @@ document.addEventListener('click', ev => {
   if (!fn) return;
   if (el.tagName === 'A' && el.getAttribute('href') && !el.getAttribute('href').startsWith('#')) { fn(el, ev); return; } // let real links open
   ev.preventDefault();
-  fn(el, ev);
+  busy(el, fn(el, ev));   // async actions: spinner on the button until done, no double taps
 });
 document.addEventListener('submit', ev => {
   const f = ev.target.closest('[data-form]');
   if (!f) return;
   ev.preventDefault();
-  forms[f.dataset.form]?.(f, new FormData(f));
+  if (f.querySelector('.is-busy')) return;
+  busy(ev.submitter || f.querySelector('button:not([type="button"])'), forms[f.dataset.form]?.(f, new FormData(f)));
 });
 document.addEventListener('input', ev => {
   const el = ev.target;
   if (X.onInput(el) || ST.onInput(el)) return;
+  if (el.classList.contains('code-input')) {   // digits only; sends itself at 6 digits
+    const v = el.value.replace(/\D/g, ''); if (v !== el.value) el.value = v;
+    if (v.length === 6) el.form.requestSubmit();
+    return;
+  }
   if (el.dataset.setting === 'name' || el.dataset.setting === 'upi') {
     const bad = el.dataset.setting === 'upi' && el.value.trim() && !ST.validUpi(el.value.trim());
     const errEl = document.getElementById('upi-err'); if (errEl && el.dataset.setting === 'upi') errEl.hidden = !bad;
