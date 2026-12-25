@@ -269,6 +269,40 @@ try {
     await b.click('[data-action=modal-close]');
   });
 
+  await step('edit history: tap an expense to see who changed what', async () => {
+    await b.goto(URL + '#/activity');
+    const openCab = () => b.eval(`[...document.querySelectorAll('[data-action=edit-entry]')].find(x => /cab/i.test(x.textContent)).click()`);
+    await openCab(); await sleep(300);
+    assert.match(await b.text('#modal-body'), /History[\s\S]*You added it/i);
+    await b.type('#x-amount', '3500');
+    await b.type('[data-x=desc]', 'Cab to Baga');
+    await b.click('[data-action=x-save]');
+    await openCab(); await sleep(300);
+    const h = await b.text('.history');
+    assert.match(h, /You edited/);
+    assert.match(h, /Amount ₹3,000 → ₹3,500/);
+    assert.match(h, /Title “Cab” → “Cab to Baga”/);
+    assert.match(h, /Each share ₹750 → ₹875 \(4 people\)/);
+    assert.doesNotMatch(h, /Paid by/, 'same payer: no "Amit → Amit" line');
+    assert.ok(h.indexOf('You edited') < h.indexOf('You added it'), 'newest first');
+    await b.eval(`document.querySelector('.history').scrollIntoView()`);
+    await shot('24-edit-history');
+    await b.click('[data-action=modal-close]');
+  });
+
+  await step("what's new: dot on Settings until you open the list", async () => {
+    await b.eval(`(async () => { const S = await import('./js/store.js'); S.state.settings.seenVersion = '17'; S.save(); })()`);
+    await b.goto(URL + '#/settings');
+    assert.equal(await b.eval(`document.querySelector('.tabbar [data-to="#/settings"]').classList.contains('dot')`), true);
+    assert.match(await b.text('.whats-new'), /What's new[\s\S]*New/);
+    await b.click('.whats-new');
+    assert.match(await b.text('#modal-body'), /Version 18[\s\S]*History[\s\S]*Version 17/);
+    await shot('25-whats-new');
+    await b.click('[data-action=modal-close]');
+    assert.equal(await b.eval(`document.querySelector('.tabbar [data-to="#/settings"]').classList.contains('dot')`), false);
+    assert.doesNotMatch(await b.text('.whats-new'), /New$/);
+  });
+
   await step('delete with undo', async () => {
     await b.goto(URL + '#/activity');
     await b.click('[data-action=edit-entry]');

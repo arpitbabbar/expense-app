@@ -234,6 +234,22 @@ const norm = s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
  *   { id?, groupId, type, desc, category, date, amount (paise, in `currency`), currency, rate, payers: {memberId: paise} | payerId, split: {mode, parts, items}, note, source }
  * Works out `paidBy` and `owed` in the group's currency.
  */
+export const LOG_MAX = 30;
+const sameMap = (a, b) => JSON.stringify(Object.entries(a || {}).sort()) === JSON.stringify(Object.entries(b || {}).sort());
+/** Before → after for one edit. Shares and payers are kept by member id (names are looked up when shown). */
+export function entryChanges(p, e) {
+  const c = [];
+  if (p.amount !== e.amount || (p.currency || '') !== (e.currency || '')) c.push({ k: 'amount', a: p.amount, b: e.amount, ca: p.currency, cb: e.currency });
+  for (const k of ['desc', 'category', 'date', 'note']) if ((p[k] || '') !== (e[k] || '')) c.push({ k, a: String(p[k] || '').slice(0, 80), b: String(e[k] || '').slice(0, 80) });
+  if ((p.split?.mode || '') !== (e.split?.mode || '')) c.push({ k: 'mode', a: p.split?.mode || '', b: e.split?.mode || '' });
+  // who paid: a different person, or (with several payers) different amounts; one payer's amount just follows the total
+  const pa = Object.keys(p.paidBy || {}), pb = Object.keys(e.paidBy || {});
+  const payersChanged = pa.length > 1 || pb.length > 1 ? !sameMap(p.paidBy, e.paidBy) : pa[0] !== pb[0];
+  if (payersChanged) c.push({ k: 'paidBy', a: p.paidBy || {}, b: e.paidBy || {} });
+  if (!sameMap(p.owed, e.owed)) c.push({ k: 'owed', a: p.owed || {}, b: e.owed || {} });
+  return c;
+}
+
 export function saveEntry(draft) {
   const g = state.groups[draft.groupId];
   if (!g) return { error: 'Pick a group' };
@@ -275,7 +291,10 @@ export function saveEntry(draft) {
     createdBy: prev ? prev.createdBy : me, createdAt: prev ? prev.createdAt : now(),
     updatedAt: now(), updatedBy: me, deleted: false,
   };
-  e.log = [...(prev?.log || []), { at: now(), by: me, what: prev ? (prev.deleted ? 'restored' : 'edited') : 'added' }].slice(-12);
+  // History: what changed in each edit (amount, title, who paid, shares…), shown on the entry
+  const changes = prev && !prev.deleted ? entryChanges(prev, e) : [];
+  e.log = prev && !prev.deleted && !changes.length ? (prev.log || [])   // saved without changing anything
+    : [...(prev?.log || []), { at: now(), by: me, what: prev ? (prev.deleted ? 'restored' : 'edited') : 'added', ...(changes.length ? { changes } : {}) }].slice(-LOG_MAX);
   // A previous group (moved to another group): the old row must disappear there too.
   if (prev && prev.groupId !== g.id) { /* group can't change after creation; UI prevents it */ }
   state.entries[e.id] = e;
@@ -290,7 +309,7 @@ export function deleteEntry(id) {
   e.deleted = true;
   e.updatedAt = now();
   e.updatedBy = state.me[e.groupId];
-  e.log = [...(e.log || []), { at: now(), by: e.updatedBy, what: 'deleted' }].slice(-12);
+  e.log = [...(e.log || []), { at: now(), by: e.updatedBy, what: 'deleted' }].slice(-LOG_MAX);
   touch('entry', id);
   save();
 }
@@ -300,7 +319,7 @@ export function restoreEntry(id) {
   e.deleted = false;
   e.updatedAt = now();
   e.updatedBy = state.me[e.groupId];
-  e.log = [...(e.log || []), { at: now(), by: e.updatedBy, what: 'restored' }].slice(-12);
+  e.log = [...(e.log || []), { at: now(), by: e.updatedBy, what: 'restored' }].slice(-LOG_MAX);
   touch('entry', id);
   save();
 }

@@ -10,6 +10,8 @@ import { cloud } from './cloud.js';
 import { APP_NAME, APP_VERSION, OTP_LENGTH } from './config.js';
 import { exportGroupCsv, importSplitwiseCsv } from './importer.js';
 import { aiAvailable } from './ai.js';
+import { historyHtml } from './history.js';
+import { WHATS_NEW } from './whatsnew.js';
 
 const EXAMPLES = ['450 lunch with rahul', 'amit paid 3k cab goa', '1200 dinner everyone', 'chai 40', '500 movie for neha', 'kal 2.5k groceries'];
 let spendMonth = null; // [year, month]
@@ -36,6 +38,7 @@ function render() {
     default: html = homeScreen();
   }
   app.innerHTML = html;
+  document.querySelector('.tabbar [data-to="#/settings"]')?.classList.toggle('dot', !!unseenNews());
   document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.to === '#/' + (page === 'group' ? 'groups' : page === 'inbox' || page === 'activity' ? 'home' : page || 'home')));
   if (keep) {
     const el = document.getElementById(keep.id);
@@ -308,6 +311,7 @@ function settingsScreen() {
   const p = S.state.profile, st = S.state.settings;
   return `
   <header class="page-head"><h1>Settings</h1></header>
+  ${WHATS_NEW[0] ? `<button class="set-row card whats-new" data-action="whats-new">${icon('sparkles')}<span class="grow">What's new<small class="muted">${esc(WHATS_NEW[0].items[0])}</small></span>${unseenNews() ? '<span class="tag new">New</span>' : icon('chevron-right')}</button>` : ''}
   <div class="card"><h2>You</h2>
     <label class="field">Your name (friends see this)<input id="set-name" data-setting="name" value="${esc(p.name)}" maxlength="30" autocomplete="name"></label>
     <label class="field">Your UPI ID (so friends can pay you in one tap)<input id="set-upi" data-setting="upi" value="${esc(p.upi)}" placeholder="name@okhdfcbank" autocapitalize="off" spellcheck="false">
@@ -329,7 +333,7 @@ function settingsScreen() {
     <label class="set-row">${icon('upload')}<span class="grow">Restore a backup</span><input type="file" accept="application/json,.json" data-file="restore" hidden></label>
     <button class="set-row danger" data-action="erase">${icon('trash-2')}<span class="grow">Erase everything on this phone</span></button>
   </div>
-  <p class="muted small center">${APP_NAME} ${APP_VERSION} · <a href="privacy.html">Privacy</a> · icons by Lucide</p>`;
+  <p class="muted small center"><button class="link-btn" data-action="whats-new">${APP_NAME} ${APP_VERSION}</button> · <a href="privacy.html">Privacy</a> · icons by Lucide</p>`;
 }
 
 function accountCard() {
@@ -349,6 +353,15 @@ function accountCard() {
       <button class="btn small ghost" data-action="logout" data-busy="Signing out…">${icon('log-out')} Sign out</button>
       <button class="btn small danger-ghost" data-action="delete-account">Delete account</button></div></div>`;
 }
+/* ---------- What's new ---------- */
+const unseenNews = () => WHATS_NEW[0] && S.state.settings.seenVersion !== WHATS_NEW[0].v;
+function whatsNewSheet() {
+  openSheet(`<div class="sheet-head"><h2>What's new</h2></div>
+    ${WHATS_NEW.map((r, i) => `<div class="news ${i ? '' : 'latest'}"><p><b>Version ${esc(r.v)}</b> <span class="muted small">· ${esc(r.date)}</span></p>
+      <ul>${r.items.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>`).join('')}`);
+  if (unseenNews()) { S.state.settings.seenVersion = WHATS_NEW[0].v; S.save(); render(); }
+}
+
 function syncText() {
   const st = cloud.status();
   if (st === 'error') return 'Sync problem: ' + esc(cloud.error());
@@ -554,7 +567,8 @@ const actions = {
   'edit-payment': el => {
     const e = S.state.entries[el.dataset.id];
     openSheet(`<div class="sheet-head"><h2>Payment</h2></div><p>${esc(S.memberName(Object.keys(e.paidBy)[0]))} paid ${esc(S.memberName(Object.keys(e.owed)[0]))} <b>${money(e.amount, e.currency)}</b> on ${niceDate(e.date, { year: true })}.</p>
-      <button class="btn danger-ghost" data-action="delete-entry" data-id="${e.id}">${icon('trash-2')} Delete this payment</button>`);
+      <button class="btn danger-ghost" data-action="delete-entry" data-id="${e.id}">${icon('trash-2')} Delete this payment</button>
+      ${historyHtml(e)}`);
   },
   'delete-entry': el => { closeSheet(); S.deleteEntry(el.dataset.id); undoBar('Deleted', () => S.restoreEntry(el.dataset.id)); },
   restore: el => { S.restoreEntry(el.dataset.id); toast('Restored'); },
@@ -662,6 +676,7 @@ const actions = {
   },
   'add-email': () => updateOrOpen(`<div class="sheet-head"><h2>Add your email</h2></div><form data-form="add-email"><label class="field">Email<input name="email" type="email" required></label><button class="btn primary block" style="margin-top:14px" data-busy="Sending code…">Send code</button></form>`),
   'join-as': async el => joinDo(el.dataset.code, el.dataset.id, null),
+  'whats-new': () => whatsNewSheet(),
 };
 async function joinDo(code, memberId, name) {
   try {
@@ -783,6 +798,9 @@ const forms = {
   'member-merge': (f, data) => mergePeople(f.dataset.id, data.get('into')),
   'join-new': (f, data) => joinDo(f.dataset.code, null, data.get('name').trim()),
 };
+
+// What's new: people who used the app before this list existed see the dot once; new people don't
+if (!S.state.settings.seenVersion) { S.state.settings.seenVersion = S.state.profile.name ? '17' : WHATS_NEW[0]?.v; S.save(); }
 
 /* ---------- photo of a bill ---------- */
 let scanGid = null, pickingUntil = 0;   // while the camera / photo picker is open, don't reload for an update

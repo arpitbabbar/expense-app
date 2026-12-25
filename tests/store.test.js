@@ -170,3 +170,27 @@ test('same person added twice: merge moves everything and re-splits "equally" wi
   assert.deepEqual(bal, { [me]: 60000, [avesh]: -20000, [neha]: -40000 });  // me +1200 −400 −200 · Avesh −400 +400 −200 · Neha −400
   assert.equal(sum(bal), 0);
 });
+
+test('edit history: each edit records what changed; saving without changes adds nothing', () => {
+  const g = S.createGroup({ name: 'Flat', people: ['Rahul', 'Neha'] });
+  const [me, rahul, neha] = S.groupMembers(g.id).map(m => m.id);
+  const base = { groupId: g.id, desc: 'Dinner', category: 'food', date: '2026-12-20', amount: 60000, split: { mode: 'equal', parts: { [me]: 1, [rahul]: 1, [neha]: 1 } } };
+  const e = S.saveEntry(base).entry;
+  assert.deepEqual(e.log.map(l => l.what), ['added']);
+  S.saveEntry({ ...base, id: e.id });   // opened and saved, nothing changed
+  assert.equal(S.state.entries[e.id].log.length, 1);
+  S.saveEntry({ ...base, id: e.id, desc: 'Dinner at Toit', amount: 40000, payerId: rahul, split: { mode: 'equal', parts: { [me]: 1, [rahul]: 1 } } });
+  const last = S.state.entries[e.id].log.at(-1);
+  assert.equal(last.what, 'edited');
+  const by = Object.fromEntries(last.changes.map(c => [c.k, c]));
+  assert.deepEqual([by.amount.a, by.amount.b], [60000, 40000]);
+  assert.deepEqual([by.desc.a, by.desc.b], ['Dinner', 'Dinner at Toit']);
+  assert.deepEqual(by.paidBy.b, { [rahul]: 40000 });
+  assert.deepEqual(by.owed.a, { [me]: 20000, [rahul]: 20000, [neha]: 20000 });
+  assert.deepEqual(by.owed.b, { [me]: 20000, [rahul]: 20000 });
+  assert.equal(by.category, undefined, 'unchanged fields are not listed');
+  S.saveEntry({ ...base, id: e.id, desc: 'Dinner at Toit', amount: 50000, payerId: rahul, split: { mode: 'equal', parts: { [me]: 1, [rahul]: 1 } } });
+  assert.deepEqual(S.state.entries[e.id].log.at(-1).changes.map(c => c.k), ['amount', 'owed'], 'same payer, new total: no "paid by" change');
+  S.deleteEntry(e.id); S.restoreEntry(e.id);
+  assert.deepEqual(S.state.entries[e.id].log.map(l => l.what), ['added', 'edited', 'edited', 'deleted', 'restored']);
+});

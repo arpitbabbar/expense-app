@@ -234,7 +234,7 @@ async function sync() {
 const rowOf = {
   group: g => ({ id: g.id, kind: g.kind, name: g.name, emoji: g.emoji || '', currency: g.currency, simplify: g.simplify !== false, deleted: !!g.deleted, created_by: user.id }),
   member: m => ({ id: m.id, group_id: m.groupId, name: m.name, user_id: m.userId || null, upi: m.upi || '', email: m.email || '', left_group: !!m.left, deleted: !!m.deleted }),
-  entry: e => { const { log, ...rest } = e; return { id: e.id, group_id: e.groupId, data: { ...rest, log: (log || []).slice(-12) }, deleted: !!e.deleted, edited_at: e.updatedAt }; },
+  entry: e => { const { log, ...rest } = e; return { id: e.id, group_id: e.groupId, data: { ...rest, log: (log || []).slice(-S.LOG_MAX) }, deleted: !!e.deleted, edited_at: e.updatedAt }; },
 };
 const TABLE = { group: 'groups', member: 'members', entry: 'entries' };
 const SOURCE = { group: 'groups', member: 'members', entry: 'entries' };

@@ -5,6 +5,7 @@ import { parseExpense, parseBankText, guessCategory as guess, CATEGORIES } from 
 import { computeOwed, CURRENCIES } from './money.js';
 import { esc, icon, money, openSheet, updateSheet, closeSheet, toast, undoBar, avatar, parseAmountInput, rupees, $ } from './ui.js';
 import { aiAvailable, aiParse } from './ai.js';
+import { historyHtml } from './history.js';
 
 let d = null;          // the draft being edited
 let onSaved = null;
@@ -116,6 +117,7 @@ function render() {
     <label class="field">Date<input type="date" data-x="date" value="${esc(d.date)}" max="${S.today()}"></label>
     <label class="field">Note<input data-x="note" value="${esc(d.note)}" placeholder="Optional" maxlength="500"></label>
   </div>
+  ${d.id ? historyHtml(S.state.entries[d.id]) : ''}
   <div class="btn-row sticky-save">
     ${d.id ? `<button class="btn danger-ghost" data-action="x-delete">${icon('trash-2')}</button>` : ''}
     <button class="btn primary grow" data-action="x-save">${icon('check')} Save</button>
