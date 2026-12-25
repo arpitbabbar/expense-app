@@ -104,6 +104,36 @@ try {
     await b.click('[data-action=modal-close]');
   });
 
+  await step('pay with UPI: one button per app (not whatever the phone picks, e.g. WhatsApp)', async () => {
+    const open = async ua => {
+      await b.send('Emulation.setUserAgentOverride', { userAgent: ua });
+      await b.eval(`(async () => {
+        const S = await import('./js/store.js'), ST = await import('./js/settle.js');
+        const gid = location.hash.split('/')[2], me = S.myMemberId(gid);
+        const amit = S.groupMembers(gid).find(m => m.name === 'Amit');
+        S.updateMember(amit.id, { upi: 'amit@okaxis' });
+        ST.openSettle({ gid, from: me, to: amit.id, amount: 55000 });
+      })()`);
+      await sleep(250);
+      return b.eval(`[...document.querySelectorAll('#st-upi-box a')].map(a => a.textContent.trim() + ' ' + a.getAttribute('href').split('?')[0] + (a.getAttribute('href').match(/package=[\\w.]+/) || [''])[0])`);
+    };
+    const android = await open('Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36');
+    assert.match(await b.text('#st-upi-box'), /Pay ₹550 to Amit with/);
+    assert.deepEqual(android.slice(0, 3), ['GPay intent://paypackage=com.google.android.apps.nbu.paisa.user', 'PhonePe intent://paypackage=com.phonepe.app', 'Paytm intent://paypackage=net.one97.paytm']);
+    assert.match(android[3], /Other UPI app upi:\/\/pay/);
+    await shot('09b-pay-upi-apps');
+    // picking PhonePe once puts it first next time; the amount box updates every link
+    await b.eval(`(() => { const a = [...document.querySelectorAll('#st-upi-box a')].find(x => x.dataset.app === 'phonepe'); a.addEventListener('click', e => e.preventDefault()); a.click(); })()`);
+    await b.click('[data-action=modal-close]');
+    const iphone = await open('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1');
+    assert.deepEqual(iphone.slice(0, 3), ['PhonePe phonepe://pay', 'GPay tez://upi/pay', 'Paytm paytmmp://pay']);
+    await b.type('#st-amount', '120');
+    assert.match(await b.eval(`document.querySelector('#st-upi-box a').href`), /am=120\.00/);
+    assert.match(await b.text('#st-upi-box'), /Copy amit@okaxis/);
+    await b.click('[data-action=modal-close]');
+    await b.send('Emulation.setUserAgentOverride', { userAgent: '' });
+  });
+
   await step('items split (drinks problem)', async () => {
     await b.click('[data-action=add][data-gid]');
     await b.type('#x-amount', '2000');

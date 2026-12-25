@@ -392,6 +392,9 @@ input.switch:checked::after { transform: translateX(20px); }
 .scan-line { position: absolute; left: 0; right: 0; height: 3px; background: var(--accent); box-shadow: 0 0 14px 3px var(--accent); animation: scan 1.6s ease-in-out infinite alternate; }
 @keyframes scan { from { top: 3%; } to { top: 96%; } }
 .scan-wait .loading-block { padding: 18px 0 6px; }
+.upi-title { margin: 16px 0 8px; text-align: center; }
+.upi-apps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.upi-more { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; }
 .code-input { font-size: 1.6rem; letter-spacing: 0.5em; text-align: center; font-variant-numeric: tabular-nums; padding-left: 0.5em; }
 .code-links { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; }
 .code-links .link-btn:disabled { color: var(--muted); cursor: default; }

@@ -7,10 +7,26 @@ let s = null; // { gid, from, to, amount }
 
 export const validUpi = v => /^[\w.\-]{2,256}@[a-zA-Z][a-zA-Z0-9]{1,64}$/.test(String(v || '').trim());
 
-/** upi://pay link that opens GPay / PhonePe / Paytm / BHIM with everything filled in. */
-export function upiLink({ vpa, name, amount, note }) {
-  const q = new URLSearchParams({ pa: vpa.trim(), pn: name || 'Friend', am: (amount / 100).toFixed(2), cu: 'INR', tn: (note || APP_NAME).slice(0, 50) });
-  return 'upi://pay?' + q.toString().replace(/\+/g, '%20');
+/* A plain upi://pay link lets the phone pick the app, and it often picks WhatsApp (it's a UPI app too).
+   So each app gets its own link: on Android an intent with the app's package, on iPhone the app's own scheme. */
+export const UPI_APPS = [
+  { id: 'gpay', name: 'GPay', ios: 'tez://upi/pay', pkg: 'com.google.android.apps.nbu.paisa.user' },
+  { id: 'phonepe', name: 'PhonePe', ios: 'phonepe://pay', pkg: 'com.phonepe.app' },
+  { id: 'paytm', name: 'Paytm', ios: 'paytmmp://pay', pkg: 'net.one97.paytm' },
+];
+export function platform(ua = navigator.userAgent, touch = navigator.maxTouchPoints) {
+  if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touch > 1)) return 'ios';
+  return /Android/.test(ua) ? 'android' : 'other';
+}
+const upiQuery = ({ vpa, name, amount, note }) =>
+  new URLSearchParams({ pa: vpa.trim(), pn: name || 'Friend', am: (amount / 100).toFixed(2), cu: 'INR', tn: (note || APP_NAME).slice(0, 50) }).toString().replace(/\+/g, '%20');
+
+/** upi://pay link with everything filled in; with `app`, one that opens exactly that app. */
+export function upiLink(p, app = null, plat = 'other') {
+  const q = upiQuery(p);
+  if (!app || plat === 'other') return 'upi://pay?' + q;
+  if (plat === 'android') return `intent://pay?${q}#Intent;scheme=upi;package=${app.pkg};end`;
+  return `${app.ios}?${q}`;
 }
 
 export function reminderText({ name, amount, currency, groupName, myUpi }) {
@@ -46,8 +62,7 @@ function render() {
     <input class="amount-input" inputmode="decimal" id="st-amount" value="${esc(rupees(s.amount))}"></div>
 
   ${iPay && inr ? (upi && validUpi(upi)
-    ? `<a class="btn primary block" id="st-upi" href="${esc(upiLink({ vpa: upi, name: to.name, amount: s.amount, note: `${APP_NAME} ${g.kind === 'direct' ? '' : g.name}`.trim() }))}" data-action="st-upi-tap">${icon('smartphone')} Pay ${money(s.amount)} with UPI</a>
-       <p class="muted small center">Opens GPay / PhonePe / Paytm with the amount filled in. Come back and tap <b>Mark as paid</b>.</p>`
+    ? `<div id="st-upi-box">${upiBox(upi)}</div>`
     : `<label class="field">${esc(to.name)}'s UPI ID (ask once, saved for next time)
          <input id="st-upi-id" placeholder="name@okhdfcbank" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
        <button class="btn small" data-action="st-save-upi">${icon('check')} Save UPI ID</button>`) : ''}
@@ -59,17 +74,27 @@ function render() {
   ${theyPay && !S.state.profile.upi && inr ? `<p class="muted small">Tip: add your UPI ID in Settings so reminders include it and friends can pay you in one tap.</p>` : ''}`;
 }
 
+/** "Pay ₹550 with" + one button per UPI app (last used first), Other UPI app, Copy UPI ID. */
+function upiBox(vpa) {
+  const g = S.state.groups[s.gid], to = S.state.members[s.to];
+  const p = { vpa, name: to.name, amount: s.amount, note: `${APP_NAME} ${g.kind === 'direct' ? '' : g.name}`.trim() };
+  const plat = platform();
+  const last = S.state.settings.upiApp;
+  const apps = plat === 'other' ? [] : [...UPI_APPS].sort((a, b) => (b.id === last) - (a.id === last));
+  return `<p class="upi-title">Pay <b>${money(s.amount)}</b> to ${esc(to.name)} with</p>
+    ${apps.length ? `<div class="upi-apps">${apps.map(a => `<a class="btn ${a.id === (last || 'gpay') ? 'primary' : ''}" href="${esc(upiLink(p, a, plat))}" data-action="st-upi-tap" data-app="${a.id}">${esc(a.name)}</a>`).join('')}</div>` : ''}
+    <div class="upi-more"><a class="link-btn" href="${esc(upiLink(p))}" data-action="st-upi-tap" data-app="other">${icon('smartphone')} ${apps.length ? 'Other UPI app' : 'Open UPI app'}</a>
+      <button class="link-btn" data-action="st-copy-upi" data-v="${esc(vpa)}">${icon('copy')} Copy ${esc(vpa)}</button></div>
+    <p class="muted small center">The amount is filled in. Pay, come back, then tap <b>Mark as paid</b>.</p>`;
+}
+
 export function onInput(el) {
   if (!s || el.id !== 'st-amount') return false;
   const v = parseAmountInput(el.value);
   if (v) {
     s.amount = v;
-    const a = $('#st-upi');
-    const g = S.state.groups[s.gid], to = S.state.members[s.to];
-    if (a) {
-      a.href = upiLink({ vpa: to.upi, name: to.name, amount: v, note: `${APP_NAME} ${g.name}` });
-      a.innerHTML = `${icon('smartphone')} Pay ${money(v)} with UPI`;
-    }
+    const box = $('#st-upi-box'), to = S.state.members[s.to];
+    if (box) box.innerHTML = upiBox(to?.upi || S.state.profile.upi);
   }
   return true;
 }
@@ -84,7 +109,11 @@ export const actions = {
     if (cb) cb(r.entry);
     toast('Settled ✓');
   },
-  'st-upi-tap': () => { if (s) s.usedUpi = true; },
+  'st-upi-tap': el => {
+    if (s) s.usedUpi = true;
+    if (el.dataset.app && el.dataset.app !== 'other') { S.state.settings.upiApp = el.dataset.app; S.save(); }
+  },
+  'st-copy-upi': el => navigator.clipboard?.writeText(el.dataset.v).then(() => toast('UPI ID copied. Paste it in any UPI app'), () => toast(el.dataset.v)),
   'st-save-upi': () => {
     const v = $('#st-upi-id').value.trim();
     if (!validUpi(v)) return toast('That doesn\'t look like a UPI ID (name@bank)');
