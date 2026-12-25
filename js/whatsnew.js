@@ -1,5 +1,9 @@
 // "What's new" in Settings. Newest first; `v` matches APP_VERSION in config.js. Keep it short and in plain words.
 export const WHATS_NEW = [
+  { v: '19', date: '26 Dec 2026', items: [
+    'History says so when an old edit has no details, and works out what changed when a friend edits from an older version.',
+    'Fixed: the Date and Note boxes overlapped on iPhone.',
+  ] },
   { v: '18', date: '26 Dec 2026', items: [
     'Every expense now has a History: tap it to see who added it and each edit (amount, title, who paid, who\'s in the split).',
     'This "What\'s new" list.',

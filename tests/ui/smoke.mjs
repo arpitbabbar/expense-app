@@ -287,6 +287,8 @@ try {
     assert.ok(h.indexOf('You edited') < h.indexOf('You added it'), 'newest first');
     await b.eval(`document.querySelector('.history').scrollIntoView()`);
     await shot('24-edit-history');
+    const [dt, nt] = await b.eval(`['date', 'note'].map(k => { const r = document.querySelector('[data-x=' + k + ']').getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, h: r.height }; })`);
+    assert.ok(dt.t === nt.t && dt.h === nt.h && dt.r < nt.l, 'Date and Note boxes line up and do not overlap');
     await b.click('[data-action=modal-close]');
   });
 
@@ -296,7 +298,7 @@ try {
     assert.equal(await b.eval(`document.querySelector('.tabbar [data-to="#/settings"]').classList.contains('dot')`), true);
     assert.match(await b.text('.whats-new'), /What's new[\s\S]*New/);
     await b.click('.whats-new');
-    assert.match(await b.text('#modal-body'), /Version 18[\s\S]*History[\s\S]*Version 17/);
+    assert.match(await b.text('#modal-body'), /Version 19[\s\S]*Version 18[\s\S]*History[\s\S]*Version 17/);
     await shot('25-whats-new');
     await b.click('[data-action=modal-close]');
     assert.equal(await b.eval(`document.querySelector('.tabbar [data-to="#/settings"]').classList.contains('dot')`), false);

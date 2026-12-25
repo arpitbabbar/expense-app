@@ -250,6 +250,14 @@ export function entryChanges(p, e) {
   return c;
 }
 
+/** A friend's edit from an app version that didn't record details: work them out from the copy we had. */
+export function fillChanges(old, e) {
+  const last = e.log?.at(-1);
+  if (!old || old.deleted || e.deleted || last?.what !== 'edited' || last.changes) return e;
+  if (!old.log?.length || e.log.at(-2)?.at !== old.log.at(-1).at) return e;   // we missed an edit in between: can't tell them apart
+  return { ...e, log: [...e.log.slice(0, -1), { ...last, changes: entryChanges(old, e) }] };
+}
+
 export function saveEntry(draft) {
   const g = state.groups[draft.groupId];
   if (!g) return { error: 'Pick a group' };

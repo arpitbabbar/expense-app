@@ -52,6 +52,7 @@ export function historyHtml(e) {
     const lines = (l.changes || []).flatMap(c => changeLines(c, e));
     return `<div class="hist-row"><span class="hist-ic">${icon(l.what === 'added' ? 'circle-plus' : l.what === 'deleted' ? 'trash-2' : l.what === 'restored' ? 'undo-2' : 'pencil')}</span>
       <div class="grow"><p><b>${esc(l.by ? S.memberName(l.by) : 'Someone')}</b> ${VERB[l.what] || esc(l.what)} <span class="muted small">· ${when(l.at)}</span></p>
-      ${lines.length ? `<ul>${lines.map(x => `<li>${x}</li>`).join('')}</ul>` : ''}</div></div>`;
+      ${lines.length ? `<ul>${lines.map(x => `<li>${x}</li>`).join('')}</ul>`
+    : l.what === 'edited' ? `<p class="muted small">${l.changes ? 'Saved without changing anything' : 'Details not available: this edit was made before the app started recording them'}</p>` : ''}</div></div>`;
   }).join('')}</div>`;
 }

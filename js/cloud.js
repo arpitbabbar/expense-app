@@ -321,7 +321,7 @@ function apply(table, r) {
   const local = S.state.entries[r.id];
   if (S.state.dirty[k] && local && local.updatedAt > r.edited_at) return false;  // ours is newer; it'll be sent
   if (local && local.updatedAt === r.edited_at && !!local.deleted === r.deleted) { delete S.state.dirty[k]; return false; }
-  S.state.entries[r.id] = { ...r.data, id: r.id, groupId: r.group_id, deleted: r.deleted, updatedAt: r.edited_at };
+  S.state.entries[r.id] = S.fillChanges(local, { ...r.data, id: r.id, groupId: r.group_id, deleted: r.deleted, updatedAt: r.edited_at });
   delete S.state.dirty[k];
   return true;
 }

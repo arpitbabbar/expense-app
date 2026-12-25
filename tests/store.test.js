@@ -194,3 +194,14 @@ test('edit history: each edit records what changed; saving without changes adds 
   S.deleteEntry(e.id); S.restoreEntry(e.id);
   assert.deepEqual(S.state.entries[e.id].log.map(l => l.what), ['added', 'edited', 'edited', 'deleted', 'restored']);
 });
+
+test('edit history: a friend on an older version sends no details, so they are worked out from our copy', () => {
+  const g = S.createGroup({ name: 'Flat 2', people: ['Rahul'] });
+  const [me, rahul] = S.groupMembers(g.id).map(m => m.id);
+  const old = S.saveEntry({ groupId: g.id, desc: 'Milk', date: '2026-12-20', amount: 6000, split: { mode: 'equal', parts: { [me]: 1, [rahul]: 1 } } }).entry;
+  const edit = { at: old.log[0].at + 5, by: rahul, what: 'edited' };
+  const got = S.fillChanges(old, { ...old, desc: 'Milk and eggs', log: [...old.log, edit] });
+  assert.deepEqual(got.log.at(-1).changes, [{ k: 'desc', a: 'Milk', b: 'Milk and eggs' }]);
+  const gap = S.fillChanges(old, { ...old, desc: 'X', log: [...old.log, { ...edit, at: edit.at - 1 }, edit] });
+  assert.equal(gap.log.at(-1).changes, undefined, 'two edits at once: not guessed');
+});

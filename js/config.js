@@ -1,6 +1,6 @@
 // App settings you may need to change. Nothing secret lives here.
 export const APP_NAME = 'Hisaab';
-export const APP_VERSION = '18';   // shown at the bottom of Settings; bump together with CACHE in sw.js
+export const APP_VERSION = '19';   // shown at the bottom of Settings; bump together with CACHE in sw.js
 
 // Supabase project (Settings → API). The publishable key is meant to be public:
 // the database rules (supabase/schema.sql) decide who can see what.

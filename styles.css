@@ -96,7 +96,7 @@ code { background: var(--surface-2); padding: 1px 6px; border-radius: 6px; font-
 .sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 18px 0 10px; }
 .sec-head h2 { margin: 0; }
 header.sec-head { margin-top: 0; }
-.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
 .list { display: flex; flex-direction: column; gap: 6px; }
 .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .btn-row.tight { margin-top: 6px; }
@@ -160,6 +160,11 @@ header.sec-head { margin-top: 0; }
 }
 .field input:focus, .field select:focus, .field textarea:focus, .desc-input:focus, .inline-form input:focus, .inline-form select:focus, .name-row input:focus, .add-person input:focus, .num:focus, .item input:focus { outline: none; border-color: var(--accent-ink); }
 .field textarea { resize: vertical; }
+.field { min-width: 0; }
+/* iPhone draws date boxes its own way: wider than their column, taller, text centred. Make them match the other boxes */
+.field input:not(.switch) { min-width: 0; height: 48px; }
+.field input[type="date"] { -webkit-appearance: none; appearance: none; display: block; text-align: left; }
+.field input[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 0; }
 .inline-form { display: flex; gap: 8px; margin-top: 10px; }
 .inline-form select, .inline-form input { min-width: 0; flex: 1; }
 .inline-form .btn { flex: none; }
