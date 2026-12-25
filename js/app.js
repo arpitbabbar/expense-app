@@ -244,7 +244,7 @@ function balancesTab(gid, bal, plan) {
   ${plan.length ? `<div class="list">${plan.map(p => `
     <div class="plan-row ${p.from === me || p.to === me ? 'mine' : ''}">
       ${avatar(S.state.members[p.from]?.name, { you: p.from === me, size: 'sm' })}
-      <span class="grow"><strong>${esc(S.memberName(p.from))}</strong> pays <strong>${esc(S.memberName(p.to))}</strong></span>
+      <span class="grow"><strong>${esc(S.memberName(p.from))}</strong> ${p.from === me ? 'pay' : 'pays'} <strong>${esc(S.memberName(p.to))}</strong></span>
       <strong>${money(p.amount, g.currency)}</strong>
       <button class="btn small ${p.from === me ? 'primary' : ''}" data-action="settle" data-gid="${gid}" data-from="${p.from}" data-to="${p.to}" data-amount="${p.amount}">${p.from === me ? 'Pay' : p.to === me ? 'Settle' : 'Record'}</button>
     </div>`).join('')}</div>` : `<p class="muted">${icon('circle-check', 'ink')} Everyone is settled up.</p>`}
