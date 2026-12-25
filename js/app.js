@@ -84,7 +84,7 @@ function quickBox(id, gid = '') {
     <input id="${id}" name="q" placeholder="${gid ? 'Type it: 300 cab, amit paid' : `Type it: ${ex}`}" autocomplete="off" enterkeyhint="send" aria-label="Type an expense">
     <button class="quick-go" aria-label="Add">${icon('send')}</button></form>
     <div class="quick-under"><button class="link-btn" data-action="add" data-gid="${gid}">${icon('circle-plus')} Add with the form</button>
-    ${aiAvailable() ? `<label class="link-btn">${icon('camera')} Scan bill<input type="file" accept="image/*" data-file="scan" data-gid="${gid}" hidden></label>`
+    ${aiAvailable() ? `<button class="link-btn" data-action="scan" data-gid="${gid}">${icon('camera')} Scan bill</button>`
       : `<span class="muted small">${icon('mic')} use your keyboard's mic</span>`}</div>`;
 }
 
@@ -630,6 +630,14 @@ const actions = {
   'import-open': () => openSheet(`<div class="sheet-head"><h2>Import from Splitwise</h2></div><ol class="muted">
       <li>In Splitwise (website or app), open the group → <b>Settings</b> → <b>Export as spreadsheet</b>.</li><li>Pick that CSV file below. It becomes a new group here with the same balances.</li></ol>
       <label class="btn primary block">${icon('upload')} Choose CSV file<input type="file" accept=".csv,text/csv" data-file="splitwise" hidden></label>`),
+  scan: el => {   // the picker lives outside #app (index.html) so a redraw while the camera is open can't lose the photo
+    scanGid = el.dataset.gid || null;
+    pickingUntil = Date.now() + 3 * 60000;
+    try { localStorage.setItem('hisaab-scan-pending', String(Date.now())); } catch (e) { /* private mode */ }
+    const inp = $('#scan-file');
+    inp.value = '';
+    inp.click();
+  },
   'sync-now': async () => {
     if (!navigator.onLine) return toast('You\'re offline. Changes are saved here and sent when you\'re back online.');
     await cloud.sync(); await cloud.idle();
@@ -776,6 +784,22 @@ const forms = {
   'join-new': (f, data) => joinDo(f.dataset.code, null, data.get('name').trim()),
 };
 
+/* ---------- photo of a bill ---------- */
+let scanGid = null, pickingUntil = 0;   // while the camera / photo picker is open, don't reload for an update
+$('#scan-file').addEventListener('change', ev => {
+  const file = ev.target.files[0];
+  pickingUntil = 0;
+  try { localStorage.removeItem('hisaab-scan-pending'); } catch (e) { /* private mode */ }
+  if (file) X.scanImage(file, { inGroup: scanGid });
+});
+$('#scan-file').addEventListener('cancel', () => { pickingUntil = 0; try { localStorage.removeItem('hisaab-scan-pending'); } catch (e) { /* */ } });
+// The phone closed the app while the camera was open (iPhone does this when memory is low): say so instead of nothing
+try {
+  const t = +localStorage.getItem('hisaab-scan-pending');
+  localStorage.removeItem('hisaab-scan-pending');
+  if (t && Date.now() - t < 5 * 60000) setTimeout(() => toast('If you just took a photo of a bill, it didn\'t come through (the phone closed the app while the camera was open). Try again, or pick it from Photos.', { ms: 7000 }), 800);
+} catch (e) { /* private mode */ }
+
 /* ---------- wiring ---------- */
 document.addEventListener('click', ev => {
   const el = ev.target.closest('[data-action]');
@@ -824,7 +848,6 @@ document.addEventListener('change', ev => {
     if (el.dataset.gset === 'name' && !v) return;
     S.updateGroup(el.dataset.gid, { [el.dataset.gset]: v });
   }
-  if (el.dataset.file === 'scan' && el.files[0]) { X.scanImage(el.files[0], { inGroup: el.dataset.gid || null }); el.value = ''; return; }
   if (el.dataset.file && el.files[0]) {
     const file = el.files[0];
     file.text().then(text => {
@@ -871,7 +894,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:' && location.ho
   }).catch(() => {});
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadOne || reloading) return;
-    const go = () => { if (reloading || sheetOpen()) return; reloading = true; location.reload(); };
+    const go = () => { if (reloading || sheetOpen() || Date.now() < pickingUntil) return; reloading = true; location.reload(); };
     go();
     if (!reloading) document.addEventListener('visibilitychange', go);   // after the sheet is done, next time the app comes back
   });

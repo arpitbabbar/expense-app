@@ -314,6 +314,51 @@ try {
     await b.click('[data-action=modal-close]');
   });
 
+  await step('scan bill: the photo is never lost, even if the screen redraws while the camera is open', async () => {
+    // Signed in (fake session) + a slow fake AI, so this never touches the real server
+    await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+      window.__fakeScan = true;
+      const b64 = o => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+      const uid = '11111111-1111-1111-1111-111111111111', exp = Math.floor(Date.now() / 1000) + 86400 * 30;
+      const user = { id: uid, aud: 'authenticated', role: 'authenticated', email: 'me@example.com', email_confirmed_at: new Date().toISOString(), is_anonymous: false, app_metadata: {}, user_metadata: {} };
+      const jwt = b64({ alg: 'HS256', typ: 'JWT' }) + '.' + b64({ sub: uid, exp, role: 'authenticated' }) + '.x';
+      if (!localStorage.getItem('hisaab-auth')) localStorage.setItem('hisaab-auth', JSON.stringify({ access_token: jwt, refresh_token: 'r', token_type: 'bearer', expires_in: 86400 * 30, expires_at: exp, user }));
+      const real = window.fetch;
+      window.fetch = async (u, o) => {
+        const s = String(u && u.url || u);
+        if (!s.includes('supabase.co')) return real(u, o);
+        const j = body => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+        if (s.includes('/functions/v1/parse')) { await new Promise(r => setTimeout(r, 1500)); return j({ amount: 840, currency: 'INR', description: 'Dinner at Toit', category: 'food', paid_by: [], split: { type: 'personal', people: [] } }); }
+        return j(s.includes('/rpc/') ? 0 : []);
+      };
+    })()` });
+    await b.goto(URL + '?fake-scan#/home');
+    assert.equal(await b.eval('window.__fakeScan === true'), true, 'fake not installed: stop before touching the real server');
+    await b.eval(`window.__oldBtn = document.querySelector('[data-action=scan]')`);
+    await b.click('[data-action=scan]');   // opens the camera / photo picker
+    // coming back from the camera: the app syncs and redraws the screen before the photo arrives
+    await b.eval(`document.dispatchEvent(new Event('visibilitychange'))`);
+    await sleep(400);
+    assert.equal(await b.eval('window.__oldBtn.isConnected'), false, 'screen was redrawn');
+    await b.eval(`(async () => {
+      const c = document.createElement('canvas'); c.width = 400; c.height = 600; const x = c.getContext('2d');
+      x.fillStyle = '#fff'; x.fillRect(0, 0, 400, 600); x.fillStyle = '#000'; x.font = '28px monospace'; x.fillText('TOTAL 840', 60, 300);
+      const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));
+      const dt = new DataTransfer(); dt.items.add(new File([blob], 'bill.jpg', { type: 'image/jpeg' }));
+      const inp = document.querySelector('#scan-file'); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await sleep(300);
+    assert.match(await b.text('#modal-body'), /Reading your bill/);
+    for (let t = 0; t < 6000 && !/Add expense/.test(await b.text('#modal-body')); t += 200) await sleep(200);
+    assert.match(await b.text('#modal-body'), /₹840 · Dinner at Toit/);
+    await b.click('[data-action=modal-close]');
+    // the phone closed the app while the camera was open: say so instead of nothing
+    await b.click('[data-action=scan]');
+    await b.goto(URL + '?fake-scan-2#/home');
+    await sleep(900);
+    assert.match(await b.text('#toast'), /didn't come through/);
+  });
+
   await step('light theme', async () => {
     await b.scheme(false);
     await b.goto(URL + '#/home');

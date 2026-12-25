@@ -33,14 +33,14 @@ export const sheetLocked = () => sheetOpen() && $('#modal').classList.contains('
 /* ---------- toast + undo ---------- */
 let toastTimer, toastId = 0;
 /** Short message at the top. `{ loading: true }` keeps it up with a spinner until the returned function is called. */
-export function toast(msg, { loading = false } = {}) {
+export function toast(msg, { loading = false, ms = 2400 } = {}) {
   const t = $('#toast');
   const id = ++toastId;
   t.innerHTML = (loading ? '<span class="spinner"></span>' : '') + esc(msg);
   t.classList.add('show');
   clearTimeout(toastTimer);
   const hide = () => { if (id === toastId) t.classList.remove('show'); };
-  if (!loading) toastTimer = setTimeout(hide, 2400);
+  if (!loading) toastTimer = setTimeout(hide, ms);
   return hide;
 }
 

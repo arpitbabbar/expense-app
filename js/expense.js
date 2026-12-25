@@ -421,7 +421,7 @@ export async function scanImage(file, { inGroup = null } = {}) {
     if (!live()) return;
     updateSheet(`<div class="scan-wait failed"><div class="sheet-head"><h2>Couldn't read it</h2></div><div class="scan-pic"><img src="${pic}" alt="Your bill"></div>
       <p class="err" style="text-align:center">${esc(msg)}</p>
-      <div class="btn-row stack"><label class="btn primary block">${icon('camera')} Try another picture<input type="file" accept="image/*" data-file="scan" data-gid="${esc(inGroup || '')}" hidden></label>
+      <div class="btn-row stack"><button class="btn primary block" data-action="scan" data-gid="${esc(inGroup || '')}">${icon('camera')} Try another picture</button>
       <button class="btn block" data-action="add" data-gid="${esc(inGroup || '')}">${icon('circle-plus')} Type it instead</button></div></div>`);
   };
   try {
