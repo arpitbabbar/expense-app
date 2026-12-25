@@ -328,7 +328,7 @@ try {
         const s = String(u && u.url || u);
         if (!s.includes('supabase.co')) return real(u, o);
         const j = body => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
-        if (s.includes('/functions/v1/parse')) { await new Promise(r => setTimeout(r, 1500)); return j({ amount: 840, currency: 'INR', description: 'Dinner at Toit', category: 'food', paid_by: [], split: { type: 'personal', people: [] }, items: [{ name: 'Paneer tikka', amount: 320 }, { name: 'Pizza', amount: 380 }, { name: 'Lime soda x2', amount: 100 }] }); }
+        if (s.includes('/functions/v1/parse')) { try { window.__lastScan = JSON.parse(o.body).image.slice(0, 40); } catch (e) { /* */ } await new Promise(r => setTimeout(r, 1500)); return j({ amount: 840, currency: 'INR', description: 'Dinner at Toit', category: 'food', paid_by: [], split: { type: 'personal', people: [] }, items: [{ name: 'Paneer tikka', amount: 320 }, { name: 'Pizza', amount: 380 }, { name: 'Lime soda x2', amount: 100 }] }); }
         return j(s.includes('/rpc/') ? 0 : []);
       };
     })()` });
@@ -360,6 +360,20 @@ try {
     assert.deepEqual(await b.eval(`[...document.querySelectorAll('[data-xitem][data-f=amount]')].map(i => i.value)`), ['320', '380', '100']);
     assert.match(await b.text('#x-split'), /tax\/tip\/service ₹40/);
     await shot('22-bill-items');
+    await b.click('[data-action=modal-close]');
+    // a bill PDF (e.g. a Swiggy / Amazon invoice) goes to the AI as it is, with its name shown while it reads
+    await b.click('[data-action=scan]');
+    await b.eval(`(() => {
+      const pdf = '%PDF-1.4\\n1 0 obj<</Type/Catalog>>endobj\\ntrailer<</Root 1 0 R>>\\n%%EOF';
+      const dt = new DataTransfer(); dt.items.add(new File([pdf], 'Swiggy-invoice.pdf', { type: 'application/pdf' }));
+      const inp = document.querySelector('#scan-file'); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await sleep(300);
+    assert.match(await b.text('#modal-body'), /Reading your bill[\s\S]*Swiggy-invoice\.pdf/);
+    await shot('23-scan-pdf');
+    for (let t = 0; t < 6000 && !/Add expense/.test(await b.text('#modal-body')); t += 200) await sleep(200);
+    assert.match(await b.eval('window.__lastScan'), /^data:application\/pdf;base64,JVBER/);
+    assert.match(await b.text('#modal-body'), /₹840/);
     await b.click('[data-action=modal-close]');
     // the phone closed the app while the camera was open: say so instead of nothing
     await b.click('[data-action=scan]');

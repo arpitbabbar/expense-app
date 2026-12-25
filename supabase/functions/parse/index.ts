@@ -59,7 +59,7 @@ export const SCHEMA = {
   },
 };
 
-export const SYSTEM = `You read short messages (English, Hindi or Hinglish) or receipt/payment screenshots from an Indian friend group's expense app and return one expense as JSON.
+export const SYSTEM = `You read short messages (English, Hindi or Hinglish), receipt/payment screenshots or bill PDFs from an Indian friend group's expense app and return one expense as JSON.
 Rules:
 - "me", "I", "maine", "mera" = the user; write the user as "me".
 - Use only people and group names from the context, spelled as given. A person who isn't listed: keep their name as written.
@@ -79,9 +79,10 @@ export function validate(body) {
   const text = String(body.text || '').slice(0, 1000);
   let image = null;
   if (body.image) {
-    const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(body.image));
-    if (!m) return { error: 'Image must be a JPEG, PNG or WebP' };
-    if (m[2].length > 2_000_000) return { error: 'Image too large (max ~1.5 MB)' };
+    const m = /^data:(image\/(?:jpeg|png|webp)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/.exec(String(body.image));
+    if (!m) return { error: 'File must be a JPEG, PNG, WebP or PDF' };
+    const pdf = m[1] === 'application/pdf';
+    if (m[2].length > (pdf ? 4_200_000 : 2_000_000)) return { error: pdf ? 'PDF too large (max 3 MB)' : 'Image too large (max ~1.5 MB)' };
     image = { mediaType: m[1], data: m[2] };
   }
   if (!text.trim() && !image) return { error: 'Nothing to read' };
@@ -119,11 +120,17 @@ export function clean(r) {
 
 const env = k => (globalThis.Deno ? Deno.env.get(k) : process.env[k]) || '';
 
+/** The picture / PDF as each provider wants it. */
+export const claudeMedia = f => (f.mediaType === 'application/pdf'
+  ? { type: 'document', source: { type: 'base64', media_type: f.mediaType, data: f.data } }
+  : { type: 'image', source: { type: 'base64', media_type: f.mediaType, data: f.data } });
+export const geminiMedia = f => ({ inline_data: { mime_type: f.mediaType, data: f.data } });
+
 async function askClaude({ text, image, context }) {
   const { default: Anthropic } = await import('npm:@anthropic-ai/sdk');
   const client = new Anthropic({ apiKey: env('ANTHROPIC_API_KEY') });
   const content = [];
-  if (image) content.push({ type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.data } });
+  if (image) content.push(claudeMedia(image));
   content.push({ type: 'text', text: userPrompt(text, context) });
   const response = await client.messages.create({
     model: env('AI_MODEL') || 'claude-haiku-5-5',
@@ -155,7 +162,7 @@ async function askGemini({ text, image, context }) {
   if (!key) throw new Error('GEMINI_API_KEY is not set (Edge Functions → Secrets)');
   const model = env('AI_MODEL') || 'gemini-3.1-flash-lite';
   const parts = [{ text: userPrompt(text, context) }];
-  if (image) parts.push({ inline_data: { mime_type: image.mediaType, data: image.data } });
+  if (image) parts.push(geminiMedia(image));
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': key },

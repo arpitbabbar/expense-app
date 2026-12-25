@@ -406,37 +406,53 @@ export async function quickAdd(text, { inGroup = null, onBank = null } = {}) {
   return true;
 }
 
-/** Receipt / UPI screenshot → shrink on the phone → AI helper → pre-filled sheet.
- *  While it reads, a sheet shows the photo with a moving scan line; closing it cancels. */
+/** Receipt photo / UPI screenshot / bill PDF → (photos shrunk on the phone) → AI helper → pre-filled sheet.
+ *  While it reads, a sheet shows the photo (or the PDF's name) with a moving scan line; closing it cancels. */
 let scanRun = 0;
+const MAX_PDF = 3 * 1024 * 1024;
+const isPdf = f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '');
 export async function scanImage(file, { inGroup = null } = {}) {
-  if (!aiAvailable()) return toast('Sign in (Settings) to scan receipts');
+  if (!aiAvailable()) return toast('Sign in (Settings) to scan bills');
   const run = ++scanRun;
-  const pic = URL.createObjectURL(file);
+  const pdf = isPdf(file);
+  const pic = pdf ? '' : URL.createObjectURL(file);
   const live = () => run === scanRun && document.querySelector('.scan-wait');   // sheet still open, no newer scan
   const say = t => { const m = document.querySelector('.scan-wait .scan-msg'); if (m && live()) m.textContent = t; };
-  openSheet(`<div class="scan-wait"><div class="sheet-head"><h2>Reading your bill</h2></div><div class="scan-pic"><img src="${pic}" alt="Your bill"><span class="scan-line"></span></div>
-    <div class="loading-block"><span class="spinner"></span><span class="scan-msg">Getting the picture ready…</span></div>
+  const preview = pdf
+    ? `<div class="scan-pic scan-doc">${icon('file-text', 'xl')}<span>${esc(file.name || 'Bill.pdf')}</span><span class="muted small">${Math.max(1, Math.round(file.size / 1024))} KB</span></div>`
+    : `<div class="scan-pic"><img src="${pic}" alt="Your bill"></div>`;
+  openSheet(`<div class="scan-wait"><div class="sheet-head"><h2>Reading your bill</h2></div>${preview.replace(/<\/div>$/, '<span class="scan-line"></span></div>')}
+    <div class="loading-block"><span class="spinner"></span><span class="scan-msg">${pdf ? 'Opening the PDF…' : 'Getting the picture ready…'}</span></div>
     <p class="muted small" style="text-align:center">You can check and change everything before saving.</p></div>`);
   const slow = setTimeout(() => say('Still reading… long bills take a few seconds'), 7000);
   const fail = msg => {
     if (!live()) return;
-    updateSheet(`<div class="scan-wait failed"><div class="sheet-head"><h2>Couldn't read it</h2></div><div class="scan-pic"><img src="${pic}" alt="Your bill"></div>
+    updateSheet(`<div class="scan-wait failed"><div class="sheet-head"><h2>Couldn't read it</h2></div>${preview}
       <p class="err" style="text-align:center">${esc(msg)}</p>
-      <div class="btn-row stack"><button class="btn primary block" data-action="scan" data-gid="${esc(inGroup || '')}">${icon('camera')} Try another picture</button>
+      <div class="btn-row stack"><button class="btn primary block" data-action="scan" data-gid="${esc(inGroup || '')}">${icon('camera')} Try another photo or PDF</button>
       <button class="btn block" data-action="add" data-gid="${esc(inGroup || '')}">${icon('circle-plus')} Type it instead</button></div></div>`);
   };
   try {
-    const dataUrl = await shrink(file, 1280);
+    if (pdf && file.size > MAX_PDF) return fail('That PDF is over 3 MB. Take a screenshot of the bill and scan that instead.');
+    const dataUrl = pdf ? await asDataUrl(file, 'application/pdf') : await shrink(file, 1280);
     say('Reading the bill…');
     const ctx = parseContext(inGroup ? { defaultGroupId: inGroup } : {});
-    const p = await aiParse('Read this receipt or payment screenshot.', ctx, dataUrl);
+    const p = await aiParse(pdf ? 'Read this bill / receipt PDF.' : 'Read this receipt or payment screenshot.', ctx, dataUrl);
     if (!live()) return;   // closed while it was reading
-    if (!p || !p.amount) return fail('Couldn\'t find an amount in that picture. Try a sharper, straight photo.');
+    if (!p || !p.amount) return fail(`Couldn't find an amount in that ${pdf ? 'PDF' : 'picture'}.${pdf ? '' : ' Try a sharper, straight photo.'}`);
     if (inGroup && !p.groupId) { p.groupId = inGroup; p.split = 'equal'; p.memberIds = S.groupMembers(inGroup).map(m => m.id); p.payerId = S.myMemberId(inGroup); }
     openExpense(draftFrom(p, '', true));
-  } catch (e) { fail(e.message || 'Couldn\'t read that picture'); }
-  finally { clearTimeout(slow); setTimeout(() => URL.revokeObjectURL(pic), 60000); }
+  } catch (e) { fail(e.message || `Couldn't read that ${pdf ? 'PDF' : 'picture'}`); }
+  finally { clearTimeout(slow); if (pic) setTimeout(() => URL.revokeObjectURL(pic), 60000); }
+}
+/** File → data: URL with the given type (some phones hand PDFs over without a type). */
+function asDataUrl(file, type) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).replace(/^data:[^;,]*;base64,/, `data:${type};base64,`));
+    r.onerror = () => reject(new Error('Couldn\'t open that file'));
+    r.readAsDataURL(file);
+  });
 }
 function shrink(file, max) {
   return new Promise((resolve, reject) => {

@@ -3,7 +3,7 @@
 Split expenses with friends **and** track your own spending, in one app, with as little typing as possible.
 
 - **Type it like a text:** `1200 dinner with rahul and neha`, `amit paid 3k cab goa`, `chai 40`, `kal 600 pizza sab ke liye`.
-  An on-phone reader fills in the form instantly (free, offline); an optional AI helper takes the tricky ones and reads receipts.
+  An on-phone reader fills in the form instantly (free, offline); an optional AI helper takes the tricky ones and reads receipts (photos or PDFs).
 - **Payments file themselves:** forward your bank SMS (iPhone Shortcut / Android forwarder) or paste/share a UPI message.
   It lands in your Inbox: tap **Mine**, **Split** or **Ignore**. It remembers payees ("Swiggy is always mine").
 - **Groups, 1:1 friends and personal spending:** equal / exact / % / shares / adjust / itemised (the drinks problem) splits, multiple payers, other currencies.

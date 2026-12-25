@@ -46,6 +46,19 @@ test('parse: junk from the model is made safe', () => {
   assert.deepEqual(c.paid_by, []);
 });
 
+test('parse: bill PDFs are accepted and sent to each AI the way it wants them', () => {
+  const v = P.validate({ image: 'data:application/pdf;base64,JVBERi0xLjQK' });
+  assert.deepEqual(v.image, { mediaType: 'application/pdf', data: 'JVBERi0xLjQK' });
+  assert.equal(P.validate({ image: 'data:image/png;base64,AAAA' }).image.mediaType, 'image/png');
+  assert.match(P.validate({ image: 'data:application/zip;base64,AAAA' }).error, /JPEG, PNG, WebP or PDF/);
+  assert.match(P.validate({ image: 'data:application/pdf;base64,' + 'A'.repeat(4_300_000) }).error, /PDF too large/);
+  assert.equal(P.validate({ image: 'data:application/pdf;base64,' + 'A'.repeat(3_000_000) }).error, undefined);   // a 2 MB PDF is fine
+  assert.match(P.validate({ image: 'data:image/jpeg;base64,' + 'A'.repeat(2_100_000) }).error, /Image too large/);
+  assert.deepEqual(P.claudeMedia(v.image), { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: 'JVBERi0xLjQK' } });
+  assert.equal(P.claudeMedia({ mediaType: 'image/jpeg', data: 'x' }).type, 'image');
+  assert.deepEqual(P.geminiMedia(v.image), { inline_data: { mime_type: 'application/pdf', data: 'JVBERi0xLjQK' } });
+});
+
 test('parse: bill line items are kept, junk lines dropped', () => {
   const c = P.clean({ amount: 840, items: [{ name: 'Paneer tikka', amount: 320 }, { name: 'Pizza x2', amount: '380' }, { name: '', amount: 50 }, { name: 'Free water', amount: 0 }, { name: 'Bad', amount: -9 }, 'junk'] });
   assert.deepEqual(c.items, [{ name: 'Paneer tikka', amount: 320 }, { name: 'Pizza x2', amount: 380 }]);
