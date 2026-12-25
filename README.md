@@ -6,6 +6,7 @@ Split expenses with friends **and** track your own spending, in one app, with as
   An on-phone reader fills in the form instantly (free, offline); an optional AI helper takes the tricky ones and reads receipts (photos or PDFs).
 - **Payments file themselves:** forward your bank SMS (iPhone Shortcut / Android forwarder) or paste/share a UPI message.
   It lands in your Inbox: tap **Mine**, **Split** or **Ignore**. It remembers payees ("Swiggy is always mine").
+- **Or screenshot your UPI history:** pick GPay / PhonePe / Paytm history screenshots; every payment is read, duplicates are left out, and you check the list before it's saved.
 - **Groups, 1:1 friends and personal spending:** equal / exact / % / shares / adjust / itemised (the drinks problem) splits, multiple payers, other currencies.
 - **Settle up with UPI:** "Pay ₹550 with UPI" opens GPay/PhonePe/Paytm with the amount filled in. "Remind on WhatsApp" writes the awkward message for you.
 - **My spending = only my share:** paying ₹4,000 for a dinner of four counts ₹1,000.
@@ -36,7 +37,7 @@ Open http://127.0.0.1:8765. Without the cloud set up it runs on the device only 
 
 ## Tests
 ```sh
-npm test             # money maths, parser, store, importer, AI mapping, Edge Functions (52 tests)
+npm test             # money maths, parser, store, importer, AI mapping, Edge Functions (66 tests)
 npm run test:db      # schema.sql on a local Postgres as three users (69 checks) (needs a Postgres on 127.0.0.1:54329)
 npm start & npm run test:ui   # clicks through the whole app in headless Chrome, screenshots in tests/ui/shots
 ```
@@ -48,6 +49,7 @@ npm start & npm run test:ui   # clicks through the whole app in headless Chrome,
 | `js/parser.js` | the type-it reader + bank SMS / UPI reader |
 | `js/store.js` | data on the phone and everything you can do to it |
 | `js/app.js` | screens and navigation · `js/expense.js` add/edit sheet · `js/settle.js` UPI + reminders · `js/capture.js` inbox |
+| `js/payments.js` | payment-history screenshots: reading, duplicates, check screen · `js/history.js` edit history · `js/whatsnew.js` What's new |
 | `js/cloud.js` | sign-in and sync · `js/ai.js` AI helper client · `js/importer.js` Splitwise import / CSV export |
 | `supabase/schema.sql` | tables, sharing rules, invites, capture inbox |
 | `supabase/functions/` | `parse` (AI helper), `capture` (personal capture link) |

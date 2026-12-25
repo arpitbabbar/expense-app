@@ -298,7 +298,7 @@ try {
     assert.equal(await b.eval(`document.querySelector('.tabbar [data-to="#/settings"]').classList.contains('dot')`), true);
     assert.match(await b.text('.whats-new'), /What's new[\s\S]*New/);
     await b.click('.whats-new');
-    assert.match(await b.text('#modal-body'), /Version 19[\s\S]*Version 18[\s\S]*History[\s\S]*Version 17/);
+    assert.match(await b.text('#modal-body'), /Version 20[\s\S]*Version 18[\s\S]*History[\s\S]*Version 17/);
     await shot('25-whats-new');
     await b.click('[data-action=modal-close]');
     assert.equal(await b.eval(`document.querySelector('.tabbar [data-to="#/settings"]').classList.contains('dot')`), false);
@@ -364,6 +364,13 @@ try {
         const s = String(u && u.url || u);
         if (!s.includes('supabase.co')) return real(u, o);
         const j = body => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+        if (s.includes('/functions/v1/parse') && JSON.parse(o.body).mode === 'payments') {
+          const n = window.__shot = (window.__shot || 0) + 1, d = JSON.parse(o.body).today;
+          await new Promise(r => setTimeout(r, 900));
+          const p = (payee, amount, more) => ({ payee, amount, date: d, time: '', direction: 'out', status: 'ok', ...more });
+          return j({ payments: n % 2 ? [p('Swiggy', 450), p('Chai Point', 20), p('Chai Point', 20), p('Zubin Mehta', 1275), p('Neha', 300, { direction: 'in' }), p('Toit Brewpub', 1200)]
+            : [p('Zubin Mehta', 1275), p('Uber', 220, { status: 'failed' }), p('Blinkit', 0)] });
+        }
         if (s.includes('/functions/v1/parse')) { try { window.__lastScan = JSON.parse(o.body).image.slice(0, 40); } catch (e) { /* */ } await new Promise(r => setTimeout(r, 1500)); return j({ amount: 840, currency: 'INR', description: 'Dinner at Toit', category: 'food', paid_by: [], split: { type: 'personal', people: [] }, items: [{ name: 'Paneer tikka', amount: 320 }, { name: 'Pizza', amount: 380 }, { name: 'Lime soda x2', amount: 100 }] }); }
         return j(s.includes('/rpc/') ? 0 : []);
       };
@@ -416,6 +423,51 @@ try {
     await b.goto(URL + '?fake-scan-2#/home');
     await sleep(900);
     assert.match(await b.text('#toast'), /didn't come through/);
+  });
+
+  await step('payment screenshots: read many, check, save, and nothing twice', async () => {
+    await b.goto(URL + '?fake-shots#/home');
+    assert.equal(await b.eval('window.__fakeScan === true'), true, 'fake not installed: stop before touching the real server');
+    const pick = () => b.eval(`(async () => {
+      const dt = new DataTransfer();
+      for (const n of ['a', 'b']) { const c = document.createElement('canvas'); c.width = 500; c.height = 1000; c.getContext('2d').fillRect(0, 0, 9, 9);
+        dt.items.add(new File([await new Promise(r => c.toBlob(r))], n + '.png', { type: 'image/png' })); }
+      const inp = document.querySelector('#shots-file'); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    const found = async () => { for (let t = 0; t < 8000 && !/Found \d/.test(await b.text('#modal-body')); t += 200) await sleep(200); };
+    const ticks = () => b.eval(`[...document.querySelectorAll('.pay-row')].map(r => r.querySelector('.pay-name').value + (r.querySelector('.pay-tick').checked ? ' ✓' : '') )`);
+    await b.click('[data-action=shots]');
+    await pick(); await sleep(250);
+    assert.match(await b.text('#modal-body'), /Reading your payments/);
+    await found();
+    assert.match(await b.text('#modal-body'), /Found 9 payments/);
+    assert.deepEqual(await ticks(), ['Swiggy ✓', 'Chai Point ✓', 'Chai Point ✓', 'Zubin Mehta ✓', 'Toit Brewpub', 'Blinkit', 'Neha', 'Zubin Mehta', 'Uber']);
+    assert.match(await b.text('[data-action=pay-save]'), /Add 4 payments/);
+    assert.match(await b.text('.pay-list'), /Maybe already added as “.*Dinner/i, 'same amount and day under another name: you decide');
+    const boxes = await b.eval(`(() => { const r = document.querySelector('.pay-row'), w = r.getBoundingClientRect(); return [...r.querySelectorAll('input, button')].every(x => { const c = x.getBoundingClientRect(); return c.left >= w.left && c.right <= w.right; }) && document.documentElement.scrollWidth <= innerWidth; })()`);
+    assert.equal(boxes, true, 'everything fits inside the row');
+    await shot('26-payments-check');
+    // fill in the amount that was cut off → it ticks itself
+    await b.eval(`(() => { const i = [...document.querySelectorAll('.pay-row')][5].querySelector('.num'); i.value = '310'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    assert.match(await b.text('[data-action=pay-save]'), /Add 5 payments/);
+    // Zubin's goes to Split, the rest are mine
+    await b.eval(`[...document.querySelectorAll('.pay-row')][3].querySelector('[data-v=split]').click()`);
+    await b.click('[data-action=pay-all-mine]');
+    await b.click('[data-action=pay-save]');
+    assert.match(await b.text('#snackbar'), /4 saved as yours · 1 in your Inbox/);
+    assert.match(await b.eval('location.hash'), /inbox/);
+    assert.match(await b.text('#app'), /Zubin Mehta/);
+    await shot('27-payments-inbox');
+    // the same screenshots again: all known (Blinkit's amount can't be read, so it can't be matched)
+    await b.click('[data-action=shots]');
+    await pick(); await found();
+    assert.deepEqual((await ticks()).filter(x => x.includes('✓')), []);
+    assert.equal(await b.eval(`document.querySelector('[data-action=pay-save]').disabled`), true);
+    assert.match(await b.eval(`document.querySelector('.pay-skipped').textContent`), /Already added: Swiggy/);
+    await b.click('[data-action=pay-cancel]');
+    assert.equal(await b.eval(`document.querySelector('#modal').classList.contains('hidden')`), true);
+    await b.goto(URL + '?fake-shots2#/home');
+    await shot('28-home-shots');
   });
 
   await step('light theme', async () => {

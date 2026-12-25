@@ -6,6 +6,7 @@ import { esc, icon, money, $, openSheet, updateSheet, closeSheet, sheetOpen, she
 import * as X from './expense.js';
 import * as ST from './settle.js';
 import * as CAP from './capture.js';
+import * as PAY from './payments.js';
 import { cloud } from './cloud.js';
 import { APP_NAME, APP_VERSION, OTP_LENGTH } from './config.js';
 import { exportGroupCsv, importSplitwiseCsv } from './importer.js';
@@ -88,7 +89,8 @@ function quickBox(id, gid = '') {
     <button class="quick-go" aria-label="Add">${icon('send')}</button></form>
     <div class="quick-under"><button class="link-btn" data-action="add" data-gid="${gid}">${icon('circle-plus')} Add with the form</button>
     ${aiAvailable() ? `<button class="link-btn" data-action="scan" data-gid="${gid}">${icon('camera')} Scan bill</button>`
-      : `<span class="muted small">${icon('mic')} use your keyboard's mic</span>`}</div>`;
+      : `<span class="muted small">${icon('mic')} use your keyboard's mic</span>`}</div>
+    ${!gid && aiAvailable() ? `<div class="quick-under"><button class="link-btn" data-action="shots">${icon('image')} Add from GPay / PhonePe screenshots</button></div>` : ''}`;
 }
 
 function friendRow(f) {
@@ -552,7 +554,8 @@ async function joinFlow(code) {
    Actions (all taps go through here)
    ===================================================================== */
 const actions = {
-  ...X.actions, ...ST.actions, ...CAP.actions,
+  ...X.actions, ...ST.actions, ...CAP.actions, ...PAY.actions,
+  shots: () => { pickingUntil = Date.now() + 3 * 60000; PAY.actions.shots(); },
   nav: el => { location.hash = el.dataset.to; },
   back: () => (history.length > 1 ? history.back() : (location.hash = '#/home')),
   'modal-close': () => { if (!sheetLocked()) closeSheet(); },
@@ -811,6 +814,8 @@ $('#scan-file').addEventListener('change', ev => {
   if (file) X.scanImage(file, { inGroup: scanGid });
 });
 $('#scan-file').addEventListener('cancel', () => { pickingUntil = 0; try { localStorage.removeItem('hisaab-scan-pending'); } catch (e) { /* */ } });
+$('#shots-file').addEventListener('change', ev => { pickingUntil = 0; PAY.readShots(ev.target.files); });
+$('#shots-file').addEventListener('cancel', () => { pickingUntil = 0; });
 // The phone closed the app while the camera was open (iPhone does this when memory is low): say so instead of nothing
 try {
   const t = +localStorage.getItem('hisaab-scan-pending');
@@ -837,7 +842,7 @@ document.addEventListener('submit', ev => {
 });
 document.addEventListener('input', ev => {
   const el = ev.target;
-  if (X.onInput(el) || ST.onInput(el)) return;
+  if (X.onInput(el) || ST.onInput(el) || PAY.onInput(el)) return;
   if (el.classList.contains('code-input')) {   // digits only; sends itself once the whole code is in
     const v = el.value.replace(/\D/g, ''); if (v !== el.value) el.value = v;
     if (v.length === OTP_LENGTH) el.form.requestSubmit();

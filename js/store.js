@@ -11,7 +11,7 @@
 //   payees  { key: { action: 'mine'|'ignore', category } }  remembered choices for captured payments
 //   profile { name, upi }   settings { theme, accent, ai }
 import { computeOwed, convert, balances, simplify, pairwise, shareOf } from './money.js';
-import { parseBankText } from './parser.js';
+import { parseBankText, guessCategory, isPersonLike } from './parser.js';
 
 const KEY = 'hisaab-v1';
 const listeners = new Set();
@@ -441,6 +441,10 @@ export function addToInbox(text, source = 'paste', at = now()) {
   const dup = Object.values(state.inbox).find(i =>
     (parsed.ref && i.parsed?.ref === parsed.ref) || (i.text === text && Math.abs(i.at - at) < 86400000));
   if (dup) return null;
+  // The same payment already came in from a screenshot of the UPI app (each one explains only one SMS)
+  const shot = Object.values(state.inbox).find(i => i.source === 'screenshot' && !i.sms && at <= i.at && i.parsed.amount === parsed.amount && i.parsed.date === parsed.date &&
+    (!parsed.payee || payeeKey(prettyPayee(parsed.payee)) === payeeKey(i.parsed.payee)));
+  if (shot) { shot.sms = parsed.ref || true; save(); return null; }
   const rule = parsed.payee && state.payees[payeeKey(parsed.payee)];
   const item = { id: uid(), text: String(text).slice(0, 1000), source, at, status: 'new', parsed, entryId: null };
   if (rule && rule.action === 'ignore') item.status = 'ignored';
@@ -470,6 +474,50 @@ export function ignoreInbox(id, { remember = false } = {}) {
   const item = state.inbox[id];
   item.status = 'ignored';
   if (remember && item.parsed.payee) state.payees[payeeKey(item.parsed.payee)] = { action: 'ignore' };
+  save();
+}
+/** Every payment of mine the app knows about, to spot duplicates in a screenshot: [{ amount, date, label }] */
+export function knownPayments() {
+  const out = [], linked = new Set();
+  for (const i of Object.values(state.inbox)) {
+    if (!i.parsed?.amount) continue;
+    if (i.entryId) {
+      linked.add(i.entryId);
+      if (state.entries[i.entryId]?.deleted) continue;   // you deleted it: can be added again
+    }
+    out.push({ amount: i.parsed.amount, date: i.parsed.date, label: prettyPayee(i.parsed.payee) || 'Payment' });
+  }
+  for (const e of Object.values(state.entries)) {
+    const g = state.groups[e.groupId];
+    if (e.deleted || !g || g.deleted || g.currency !== 'INR' || linked.has(e.id)) continue;
+    const paid = e.paidBy[state.me[g.id]];
+    if (paid) out.push({ amount: paid, date: e.date, label: e.type === 'payment' ? memberName(Object.keys(e.owed)[0]) : e.desc });
+  }
+  return out;
+}
+/** Checked rows from a screenshot: "mine" is saved as an expense, "ignore" is remembered as sorted, the rest wait in the inbox. */
+export function importPayments(list) {
+  const n = { items: [], mine: 0, waiting: 0, ignored: 0 };
+  const t = now();
+  list.forEach((r, k) => {
+    const payee = String(r.payee || '').trim();
+    const item = { id: uid(), text: '', source: 'screenshot', at: t - k, status: r.choice === 'ignore' ? 'ignored' : 'new', entryId: null,
+      parsed: { amount: r.amount, direction: 'debit', payee, date: r.date, ref: null, account: null, category: r.category || guessCategory(payee), person: !!payee && isPersonLike(payee) } };
+    state.inbox[item.id] = item;
+    n.items.push(item.id);
+    if (r.choice === 'mine' && !fileAsMine(item.id).error) n.mine++;
+    else if (r.choice === 'ignore') n.ignored++;
+    else n.waiting++;
+  });
+  save();
+  return n;
+}
+export function undoImport(ids) {
+  for (const id of ids) {
+    const i = state.inbox[id];
+    if (i?.entryId) deleteEntry(i.entryId);
+    delete state.inbox[id];
+  }
   save();
 }
 export function markInboxDone(id, entryId) { Object.assign(state.inbox[id], { status: 'done', entryId }); save(); }

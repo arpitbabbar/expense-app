@@ -364,7 +364,7 @@ export function parseBankText(text, today = new Date()) {
 const yr = s => (+s < 100 ? 2000 + +s : +s);
 
 /** A VPA like 9876543210@ybl or "RAHUL SHARMA" is probably a person; SWIGGY / zomato@... is a business. */
-function isPersonLike(p) {
+export function isPersonLike(p) {
   const lo = p.toLowerCase();
   if (guessCategory(lo) !== 'other') return false;
   if (/\b(ltd|limited|pvt|private|llp|inc|store|stores|mart|services|enterprises|traders|restaurant|cafe|hotel|merchant|payments|technologies|india|retail|foods)\b/.test(lo)) return false;

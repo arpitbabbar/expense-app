@@ -404,6 +404,24 @@ input.switch:checked::after { transform: translateX(20px); }
 .upi-title { margin: 16px 0 8px; text-align: center; }
 .upi-apps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .upi-more { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; }
+.pay-list { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.pay-row { background: var(--surface-2); border-radius: var(--radius-sm); padding: 10px 12px; }
+.pay-row.off .pay-top > :not(.pay-tick), .pay-row.off .pay-sub { opacity: 0.5; }
+.pay-top, .pay-sub { display: flex; align-items: center; gap: 8px; }
+.pay-sub { justify-content: space-between; margin-top: 6px; }
+.pay-tick { width: 24px; height: 24px; flex: none; margin: 0; accent-color: var(--accent); }
+.pay-name, .pay-sub input[type="date"] { font: inherit; font-size: 16px; color: var(--text); background: transparent; border: 0; border-bottom: 1px dashed var(--border); padding: 6px 0; min-width: 0; border-radius: 0; }
+.pay-name { flex: 1; font-weight: 650; }
+.pay-row .num { width: 88px; flex: none; }
+.pay-sub input[type="date"] { -webkit-appearance: none; appearance: none; width: 118px; font-size: 16px; color: var(--muted); }
+.pay-sub input[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+.pay-sub .chips { flex-wrap: nowrap; margin: 0; gap: 5px; }
+.pay-sub .chip:not(.active) { background: var(--surface-3); }
+.quick-under + .quick-under { margin-top: -10px; }
+.pay-why { margin: 6px 0 0; }
+.pay-why:empty { display: none; }
+.pay-skipped { margin-top: 14px; }
+.pay-skipped summary { color: var(--accent-ink); font-weight: 650; padding: 8px 0; cursor: pointer; }
 .offscreen { position: fixed; left: -200px; top: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }   /* not display:none: some iOS versions won't open a hidden picker */
 .tabbar button.dot .ic { position: relative; }
 .tabbar button.dot .ic::after { content: ''; position: absolute; top: 3px; right: 13px; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 2px var(--bg); }

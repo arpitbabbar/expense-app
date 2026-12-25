@@ -77,6 +77,7 @@ test('parse: schema follows the structured-output rules (every object closed and
     if (s.type === 'array') walk(s.items);
   };
   walk(P.SCHEMA);
+  walk(P.PAYMENTS_SCHEMA);
 });
 
 test('capture: payment messages only', () => {
@@ -126,4 +127,19 @@ test('parse: Gemini schema keeps our own "type" field intact', () => {
   assert.equal(g.properties.paid_by.items.properties.amount.type, 'NUMBER');
   assert.ok(!JSON.stringify(g).includes('additionalProperties'));
   assert.ok(!JSON.stringify(g).includes('[OBJECT'));
+});
+
+test('parse: payment-history screenshots return a clean list', async () => {
+  const deps = { currentUser: async () => ({ id: 'u1' }), bumpUsage: async () => 1 };
+  let seen;
+  const ask = async i => { seen = i; return { payments: [{ payee: ' Swiggy ', amount: '450', date: '2026-12-24', time: '21:05', direction: 'out', status: 'ok' },
+    { payee: 'Neha', amount: 300, date: '2027-01-02', time: '9pm', direction: 'in', status: 'weird' }, { payee: 'Cut', amount: -4, date: 'x' }, {}, null] }; };
+  const r = await P.handle(post('http://x/parse', { mode: 'payments', image: 'data:image/jpeg;base64,AAAA', today: '2026-12-26' }), { ...deps, ask });
+  assert.deepEqual((await r.json()).payments, [
+    { payee: 'Swiggy', amount: 450, date: '2026-12-24', time: '21:05', direction: 'out', status: 'ok' },
+    { payee: 'Neha', amount: 300, date: '', time: '', direction: 'in', status: 'ok' },
+    { payee: 'Cut', amount: 0, date: '', time: '', direction: 'out', status: 'ok' }]);
+  assert.equal(P.job(seen).schema, P.PAYMENTS_SCHEMA);
+  assert.equal(P.job({ ...seen, mode: 'expense' }).schema, P.SCHEMA);
+  assert.equal((await P.handle(post('http://x/parse', { mode: 'payments', text: 'hi' }), { ...deps, ask })).status, 400);
 });

@@ -1,5 +1,8 @@
 // "What's new" in Settings. Newest first; `v` matches APP_VERSION in config.js. Keep it short and in plain words.
 export const WHATS_NEW = [
+  { v: '20', date: '26 Dec 2026', items: [
+    'Add many payments at once: take screenshots of your GPay, PhonePe or Paytm history and pick them on Home or in the Inbox. You check the list before anything is saved, and payments you already added are left out.',
+  ] },
   { v: '19', date: '26 Dec 2026', items: [
     'History says so when an old edit has no details, and works out what changed when a friend edits from an older version.',
     'Fixed: the Date and Note boxes overlapped on iPhone.',

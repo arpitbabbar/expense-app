@@ -18,12 +18,15 @@ export function inboxCard() {
       <span class="muted small">${money(total)} · tap to file them in seconds</span></span>${icon('chevron-right')}</button>`;
 }
 
+const shotsButton = () => `<button class="set-row card" data-action="shots">${icon('image')}<span class="grow">Add from payment screenshots<small class="muted">GPay, PhonePe or Paytm history: reads every payment in it</small></span>${icon('chevron-right')}</button>`;
+
 export function renderInbox() {
   const items = S.inboxItems();
   const done = Object.values(S.state.inbox).filter(i => i.status !== 'new').sort((a, b) => b.at - a.at).slice(0, 8);
   return `
   <div class="top-bar"><button class="icon-btn" data-action="back" aria-label="Back">${icon('arrow-left')}</button><h1>Inbox</h1>
     <button class="icon-btn small" data-action="capture-setup" aria-label="Set up auto-capture">${icon('settings')}</button></div>
+  ${shotsButton()}
   ${items.length ? items.map(itemCard).join('') : `<div class="card empty">${icon('circle-check', 'xl ink')}<h2>All sorted</h2>
     <p class="muted">Payments from your bank SMS or UPI apps land here, so you never have to remember them.</p>
     <button class="btn" data-action="capture-setup">${icon('zap')} Set up auto-capture</button></div>`}
@@ -50,7 +53,7 @@ function itemCard(i) {
     ${p.payee ? `<label class="remember"><input type="checkbox" data-remember="${i.id}"> Always do this for ${esc(payee)}</label>` : ''}
   </div>`;
 }
-const srcName = s => ({ sms: 'bank SMS', share: 'shared', paste: 'pasted', link: 'auto', shortcut: 'iPhone shortcut', telegram: 'Telegram' })[s] || s;
+const srcName = s => ({ sms: 'bank SMS', share: 'shared', paste: 'pasted', link: 'auto', shortcut: 'iPhone shortcut', screenshot: 'screenshot', telegram: 'Telegram' })[s] || s;
 
 /** A payment to a person you owe money to is probably you settling up. */
 function matchFriend(payee) {
@@ -116,6 +119,7 @@ function setupHtml() {
   <p class="muted">Never type an expense again: your bank's payment SMS goes straight into your Inbox. You just tap <b>Mine</b> or <b>Split</b>.</p>
 
   <h3>Works everywhere, no setup</h3>
+  ${shotsButton()}
   <p>Copy a bank SMS or a GPay/PhonePe "paid" message and paste it into the box on Home. On Android you can also <b>Share</b> it straight to ${esc(APP_NAME)}.</p>
 
   <h3>Fully automatic</h3>
