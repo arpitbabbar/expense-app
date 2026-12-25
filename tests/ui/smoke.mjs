@@ -328,7 +328,7 @@ try {
         const s = String(u && u.url || u);
         if (!s.includes('supabase.co')) return real(u, o);
         const j = body => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
-        if (s.includes('/functions/v1/parse')) { await new Promise(r => setTimeout(r, 1500)); return j({ amount: 840, currency: 'INR', description: 'Dinner at Toit', category: 'food', paid_by: [], split: { type: 'personal', people: [] } }); }
+        if (s.includes('/functions/v1/parse')) { await new Promise(r => setTimeout(r, 1500)); return j({ amount: 840, currency: 'INR', description: 'Dinner at Toit', category: 'food', paid_by: [], split: { type: 'personal', people: [] }, items: [{ name: 'Paneer tikka', amount: 320 }, { name: 'Pizza', amount: 380 }, { name: 'Lime soda x2', amount: 100 }] }); }
         return j(s.includes('/rpc/') ? 0 : []);
       };
     })()` });
@@ -351,6 +351,15 @@ try {
     assert.match(await b.text('#modal-body'), /Reading your bill/);
     for (let t = 0; t < 6000 && !/Add expense/.test(await b.text('#modal-body')); t += 200) await sleep(200);
     assert.match(await b.text('#modal-body'), /₹840 · Dinner at Toit/);
+    // the bill's items come along: move it to the group, then "Split by item" has them filled in
+    await b.eval(`[...document.querySelectorAll('[data-action=x-group]')].find(x => x.textContent.includes('Goa')).click()`);
+    await sleep(250);
+    assert.match(await b.text('.hint-btn'), /3 items read from the bill/);
+    await b.click('.hint-btn');
+    assert.deepEqual(await b.eval(`[...document.querySelectorAll('[data-xitem][data-f=name]')].map(i => i.value)`), ['Paneer tikka', 'Pizza', 'Lime soda x2']);
+    assert.deepEqual(await b.eval(`[...document.querySelectorAll('[data-xitem][data-f=amount]')].map(i => i.value)`), ['320', '380', '100']);
+    assert.match(await b.text('#x-split'), /tax\/tip\/service ₹40/);
+    await shot('22-bill-items');
     await b.click('[data-action=modal-close]');
     // the phone closed the app while the camera was open: say so instead of nothing
     await b.click('[data-action=scan]');

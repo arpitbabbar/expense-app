@@ -16,7 +16,7 @@ export const CATEGORIES = ['food', 'groceries', 'travel', 'stay', 'home', 'fun',
 export const SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['amount', 'currency', 'description', 'category', 'date', 'group', 'paid_by', 'split', 'confidence'],
+  required: ['amount', 'currency', 'description', 'category', 'date', 'group', 'paid_by', 'split', 'items', 'confidence'],
   properties: {
     amount: { type: 'number', description: 'Total in major units (rupees), 0 if no amount' },
     currency: { type: 'string', description: 'ISO code, e.g. INR' },
@@ -44,6 +44,17 @@ export const SCHEMA = {
         },
       },
     },
+    items: {
+      type: 'array',
+      description: 'Bills/receipts only: each line item with its line total. [] for messages and payment screenshots.',
+      items: {
+        type: 'object', additionalProperties: false, required: ['name', 'amount'],
+        properties: {
+          name: { type: 'string', description: 'Short, as printed; add the quantity like "Paneer tikka x2"' },
+          amount: { type: 'number', description: 'Line total (quantity x price) in major units' },
+        },
+      },
+    },
     confidence: { type: 'number', description: '0 to 1' },
   },
 };
@@ -59,6 +70,7 @@ Rules:
 - date: resolve "kal" / "yesterday" / weekday names relative to today, never in the future.
 - group: the group the expense belongs to, chosen from the context, or "".
 - description: short and human, no amounts or names.
+- items: for a bill or receipt, list every food/product line with its line total (quantity x unit price), in the order printed. Leave out tax, GST, CGST/SGST, service charge, tip, discount, round-off, subtotal and total lines. For a UPI/payment screenshot or a text message, items = [].
 - If it isn't an expense at all, return amount 0.`;
 
 /** Check and trim what the app sent. Returns { error } or { text, image, context }. */
@@ -98,6 +110,7 @@ export function clean(r) {
     date: /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : '', group: str(r.group, 60),
     paid_by: people(r.paid_by),
     split: { type: ['personal', 'equal', 'all', 'exact', 'for'].includes(r.split?.type) ? r.split.type : 'personal', people: people(r.split?.people) },
+    items: (Array.isArray(r.items) ? r.items : []).slice(0, 80).map(i => ({ name: str(i?.name, 40).trim(), amount: num(i?.amount) })).filter(i => i.name && i.amount > 0),
     confidence: Math.min(1, num(r.confidence)),
   };
 }

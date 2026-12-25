@@ -23,7 +23,7 @@ export async function aiParse(text, ctx, image = null) {
 
 /**
  * AI answer → the same shape parseExpense() returns. Exported for tests.
- * res = { amount, currency, description, category, date, group, paid_by: [{name, amount}], split: { type, people: [{name, amount}] }, items? }
+ * res = { amount, currency, description, category, date, group, paid_by: [{name, amount}], split: { type, people: [{name, amount}] }, items: [{name, amount}] }
  */
 export function mapAiResult(res, ctx) {
   if (!res || !(res.amount > 0)) return null;
@@ -47,6 +47,9 @@ export function mapAiResult(res, ctx) {
     amount, currency: res.currency || null, desc: String(res.description || '').trim().slice(0, 60).replace(/^./, c => c.toUpperCase()), category: res.category || 'other',
     date: /^\d{4}-\d{2}-\d{2}$/.test(res.date || '') ? res.date : isoDate(ctx.today || new Date()),
     groupId: null, payerId: null, memberIds: [], split: 'personal', complex: false, unknown: [], confidence: res.confidence ?? 0.8,
+    // line items read from a bill, in paise: they fill the "Items" split
+    items: (Array.isArray(res.items) ? res.items : []).filter(i => i && String(i.name || '').trim() && i.amount > 0).slice(0, 80)
+      .map(i => ({ name: String(i.name).trim().slice(0, 40), amount: Math.round(i.amount * 100) })),
   };
   const type = res.split?.type || 'personal';
   if (!group || type === 'personal') {

@@ -77,5 +77,8 @@ test('AI answers are mapped onto real people', () => {
   const c = mapAiResult({ amount: 900, description: 'Dinner', split: { type: 'equal', people: [{ name: 'me' }, { name: 'Priya' }] } }, ctx);
   assert.equal(c.groupId, null);
   assert.deepEqual(c.unknown, ['Priya']);
+  const bill = mapAiResult({ amount: 840, description: 'Dinner', split: { type: 'personal', people: [] }, items: [{ name: 'Paneer tikka', amount: 320 }, { name: 'Pizza', amount: 380.5 }, { name: '', amount: 10 }] }, ctx);
+  assert.deepEqual(bill.items, [{ name: 'Paneer tikka', amount: 32000 }, { name: 'Pizza', amount: 38050 }]);
+  assert.deepEqual(mapAiResult({ amount: 100, description: 'x' }, ctx).items, []);
   assert.equal(mapAiResult({ amount: 0 }, ctx), null);
 });

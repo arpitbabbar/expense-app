@@ -108,6 +108,7 @@ function render() {
 
   <h3>Split</h3>
   <div class="seg scroll">${MODES.map(([k, l]) => `<button class="${d.mode === k ? 'active' : ''}" data-action="x-mode" data-v="${k}">${l}</button>`).join('')}</div>
+  ${d.mode !== 'items' && d.items.some(it => it.amount) ? `<button class="hint-btn" data-action="x-mode" data-v="items">${icon('receipt')} ${d.items.length} item${d.items.length === 1 ? '' : 's'} read from the bill · <b>Split by item</b></button>` : ''}
   <div id="x-split">${splitRows(ms, sym)}</div>`}
   <div id="x-preview" class="preview"></div>
 
@@ -329,7 +330,8 @@ function switchGroup(gid) {
   if (d.mode !== 'equal') d.mode = 'equal';
   const mapped = ms.filter(m => keep.has(m.name.toLowerCase()) || (m.me && keep.has(S.myName().toLowerCase())));
   d.parts = Object.fromEntries((mapped.length > 1 ? mapped : ms).map(m => [m.id, 1]));
-  d.items = [];
+  // keep the bill's items (names and prices), shared by everyone in the new group
+  d.items = d.items.filter(it => it.name || it.amount).map(it => ({ ...it, members: ms.map(m => m.id) }));
   rerender();
 }
 
@@ -475,6 +477,11 @@ export function draftFrom(p, text, viaAi = false) {
   if (p.currency && init.groupId !== '__new') {
     const g = S.state.groups[init.groupId];
     if (g && p.currency !== g.currency) { init.currency = p.currency; init.rate = 0; }
+  }
+  // Items read from a bill: everyone in the split shares each one until you tap who had what
+  if (p.items && p.items.length) {
+    const who = init.groupId === '__new' ? ['__me', '__friend'] : Object.keys(init.parts || {}).length ? Object.keys(init.parts) : [S.myMemberId(init.groupId)].filter(Boolean);
+    init.items = p.items.map(it => ({ name: it.name, amount: it.amount, members: [...who] }));
   }
   init.heard = summary(p, init);
   return init;

@@ -10,7 +10,7 @@ test('parse: needs a signed-in user, validates, caps, cleans the answer', async 
   const base = { currentUser: async () => ({ id: 'u1' }), bumpUsage: async () => 1 };
   const ok = {
     amount: 3800, currency: 'INR', description: 'Hotel + cab', category: 'stay', date: '2026-12-11', group: 'Goa',
-    paid_by: [{ name: 'me', amount: 3000 }, { name: 'Amit', amount: 800 }], split: { type: 'equal', people: [{ name: 'me', amount: 0 }] }, confidence: 0.9,
+    paid_by: [{ name: 'me', amount: 3000 }, { name: 'Amit', amount: 800 }], split: { type: 'equal', people: [{ name: 'me', amount: 0 }] }, items: [], confidence: 0.9,
   };
   let seen;
   const ask = async input => { seen = input; return ok; };
@@ -44,6 +44,14 @@ test('parse: junk from the model is made safe', () => {
   assert.equal(c.date, '');
   assert.equal(c.split.type, 'personal');
   assert.deepEqual(c.paid_by, []);
+});
+
+test('parse: bill line items are kept, junk lines dropped', () => {
+  const c = P.clean({ amount: 840, items: [{ name: 'Paneer tikka', amount: 320 }, { name: 'Pizza x2', amount: '380' }, { name: '', amount: 50 }, { name: 'Free water', amount: 0 }, { name: 'Bad', amount: -9 }, 'junk'] });
+  assert.deepEqual(c.items, [{ name: 'Paneer tikka', amount: 320 }, { name: 'Pizza x2', amount: 380 }]);
+  assert.deepEqual(P.clean({ amount: 100 }).items, []);
+  assert.equal(P.geminiSchema(P.SCHEMA).properties.items.items.properties.amount.type, 'NUMBER');
+  assert.match(P.SYSTEM, /items: for a bill or receipt/);
 });
 
 test('parse: schema follows the structured-output rules (every object closed and fully required)', () => {
