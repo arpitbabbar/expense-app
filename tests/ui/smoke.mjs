@@ -255,7 +255,7 @@ try {
     assert.match(await b.text('[data-action=resend-code]'), /Resend code in \d+s/);
     assert.equal(await b.eval(`document.querySelector('[data-action=resend-code]').disabled`), true);
     await shot('18-code-screen');
-    await b.type('.code-input', '12a3456');   // non-digits dropped, sends itself at 6 digits
+    await b.type('.code-input', '12a3456');   // non-digits dropped, sends itself at OTP_LENGTH (6) digits
     await sleep(250);
     assert.equal(await b.eval(`document.querySelector('.code-input').value`), '123456');
     assert.match(await b.text('[data-form=login-code] button'), /Checking/);

@@ -7,3 +7,7 @@ export const APP_VERSION = '0.1.0';
 // Leave empty to run the app on this device only (no accounts, no sharing).
 export const SUPABASE_URL = 'https://ozmmsrdnorhynscdpnqz.supabase.co';
 export const SUPABASE_KEY = 'sb_publishable_TT9_wXD29-YscesCGlRU1g_qWAjoyvB';
+
+// Length of the sign-in code in the email. Must match Supabase → Authentication → Sign In / Providers →
+// Email → "Email OTP Length" (Supabase allows 6 to 10). The app sends the code by itself at this length.
+export const OTP_LENGTH = 6;

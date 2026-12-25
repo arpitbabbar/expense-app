@@ -7,7 +7,7 @@ import * as X from './expense.js';
 import * as ST from './settle.js';
 import * as CAP from './capture.js';
 import { cloud } from './cloud.js';
-import { APP_NAME, APP_VERSION } from './config.js';
+import { APP_NAME, APP_VERSION, OTP_LENGTH } from './config.js';
 import { exportGroupCsv, importSplitwiseCsv } from './importer.js';
 import { aiAvailable } from './ai.js';
 
@@ -466,13 +466,13 @@ function friendSheet(key) {
 let codeSentAt = 0, resendTimer;
 function loginSheet(step = 'email', err = '', email = '') {
   updateOrOpen(step === 'email' ? `<div class="sheet-head"><h2>Sign in</h2></div>
-    <p class="muted">We'll email you a 6-digit code. No password.</p>
+    <p class="muted">We'll email you a ${OTP_LENGTH}-digit code. No password.</p>
     <form data-form="login-email"><label class="field">Email<input name="email" type="email" required autocomplete="email" autocapitalize="off" spellcheck="false" value="${esc(email)}"></label>
     ${err ? `<p class="err">${esc(err)}</p>` : ''}<button class="btn primary block" style="margin-top:14px" data-busy="Sending code…">Send code</button></form>`
     : `<div class="sheet-head"><h2>Enter the code</h2></div>
     ${step === 'merge' ? `<p>You already have an account with this email. Sign in to it: the groups on this phone come with you.</p>` : ''}
-    <p class="muted">We sent a 6-digit code to <b>${esc(email)}</b>. It can take a minute; check spam too.</p>
-    <form data-form="login-code" data-email="${esc(email)}" data-kind="${step}"><label class="field">Code<input name="code" class="code-input" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" maxlength="10" required placeholder="••••••"></label>
+    <p class="muted">We sent a ${OTP_LENGTH}-digit code to <b>${esc(email)}</b>. It can take a minute; check spam too.</p>
+    <form data-form="login-code" data-email="${esc(email)}" data-kind="${step}"><label class="field">Code<input name="code" class="code-input" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" maxlength="${OTP_LENGTH}" minlength="${OTP_LENGTH}" required placeholder="${'•'.repeat(OTP_LENGTH)}"></label>
     ${err ? `<p class="err">${esc(err)}</p>` : ''}<button class="btn primary block" style="margin-top:14px" data-busy="${step === 'merge' ? 'Moving your groups…' : 'Checking…'}">${step === 'email_change' ? 'Confirm' : 'Sign in'}</button></form>
     <div class="code-links"><button type="button" class="link-btn" data-action="code-other-email" data-kind="${step}" data-email="${esc(email)}">Use a different email</button>
       <button type="button" class="link-btn" data-action="resend-code" data-kind="${step}" data-email="${esc(email)}" data-busy="Sending…">Resend code</button></div>`);
@@ -510,7 +510,7 @@ async function joinFlow(code) {
     if (!cloud.user()) {
       // Sign in with email first: that keeps you the same person on every phone (no duplicates)
       updateSheet(`<div class="welcome">${icon('users', 'xl ink')}<h2>You're invited</h2>
-        <p class="muted">Sign in with your email to join. We send a 6-digit code; no password. It keeps you the same person on every phone.</p></div>
+        <p class="muted">Sign in with your email to join. We send a ${OTP_LENGTH}-digit code; no password. It keeps you the same person on every phone.</p></div>
         <form data-form="login-email"><label class="field">Email<input name="email" type="email" required autocomplete="email" autocapitalize="off"></label>
         <button class="btn primary block" style="margin-top:14px" data-busy="Sending code…">Send code</button></form>`);
       return;
@@ -796,9 +796,9 @@ document.addEventListener('submit', ev => {
 document.addEventListener('input', ev => {
   const el = ev.target;
   if (X.onInput(el) || ST.onInput(el)) return;
-  if (el.classList.contains('code-input')) {   // digits only; sends itself at 6 digits
+  if (el.classList.contains('code-input')) {   // digits only; sends itself once the whole code is in
     const v = el.value.replace(/\D/g, ''); if (v !== el.value) el.value = v;
-    if (v.length === 6) el.form.requestSubmit();
+    if (v.length === OTP_LENGTH) el.form.requestSubmit();
     return;
   }
   if (el.dataset.setting === 'name' || el.dataset.setting === 'upi') {
