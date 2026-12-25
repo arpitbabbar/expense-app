@@ -386,6 +386,12 @@ input.switch:checked::after { transform: translateX(20px); }
 .sync-badge.syncing .i { animation: spin 1s linear infinite; }
 .loading-block { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 28px 0 18px; color: var(--muted); }
 .loading-block .spinner { width: 28px; height: 28px; border-width: 3px; color: var(--accent-ink); }
+.scan-pic { position: relative; display: grid; place-items: center; overflow: hidden; border-radius: var(--radius-sm); background: var(--surface-2); max-height: 44vh; margin-top: 6px; }
+.scan-pic img { display: block; max-width: 100%; max-height: 44vh; object-fit: contain; }
+.scan-wait:not(.failed) .scan-pic img { filter: brightness(0.8); }
+.scan-line { position: absolute; left: 0; right: 0; height: 3px; background: var(--accent); box-shadow: 0 0 14px 3px var(--accent); animation: scan 1.6s ease-in-out infinite alternate; }
+@keyframes scan { from { top: 3%; } to { top: 96%; } }
+.scan-wait .loading-block { padding: 18px 0 6px; }
 .code-input { font-size: 1.6rem; letter-spacing: 0.5em; text-align: center; font-variant-numeric: tabular-nums; padding-left: 0.5em; }
 .code-links { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; }
 .code-links .link-btn:disabled { color: var(--muted); cursor: default; }
@@ -396,7 +402,7 @@ input.switch:checked::after { transform: translateX(20px); }
 }
 .snackbar.hidden { display: none; }
 .snackbar button { background: transparent; border: none; color: var(--accent-ink); font: inherit; font-weight: 800; padding: 10px 14px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } .spinner, .sync-badge.syncing .i { animation-duration: 2s; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } .spinner, .sync-badge.syncing .i { animation-duration: 2s; } .scan-line { animation: none; top: 50%; } }
 
 /* People sheet */
 .avatar-btn { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; color: inherit; }

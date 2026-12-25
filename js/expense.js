@@ -404,19 +404,37 @@ export async function quickAdd(text, { inGroup = null, onBank = null } = {}) {
   return true;
 }
 
-/** Receipt / UPI screenshot → shrink on the phone → AI helper → pre-filled sheet. */
+/** Receipt / UPI screenshot → shrink on the phone → AI helper → pre-filled sheet.
+ *  While it reads, a sheet shows the photo with a moving scan line; closing it cancels. */
+let scanRun = 0;
 export async function scanImage(file, { inGroup = null } = {}) {
   if (!aiAvailable()) return toast('Sign in (Settings) to scan receipts');
-  const hide = toast('Reading the picture…', { loading: true });
+  const run = ++scanRun;
+  const pic = URL.createObjectURL(file);
+  const live = () => run === scanRun && document.querySelector('.scan-wait');   // sheet still open, no newer scan
+  const say = t => { const m = document.querySelector('.scan-wait .scan-msg'); if (m && live()) m.textContent = t; };
+  openSheet(`<div class="scan-wait"><div class="sheet-head"><h2>Reading your bill</h2></div><div class="scan-pic"><img src="${pic}" alt="Your bill"><span class="scan-line"></span></div>
+    <div class="loading-block"><span class="spinner"></span><span class="scan-msg">Getting the picture ready…</span></div>
+    <p class="muted small" style="text-align:center">You can check and change everything before saving.</p></div>`);
+  const slow = setTimeout(() => say('Still reading… long bills take a few seconds'), 7000);
+  const fail = msg => {
+    if (!live()) return;
+    updateSheet(`<div class="scan-wait failed"><div class="sheet-head"><h2>Couldn't read it</h2></div><div class="scan-pic"><img src="${pic}" alt="Your bill"></div>
+      <p class="err" style="text-align:center">${esc(msg)}</p>
+      <div class="btn-row stack"><label class="btn primary block">${icon('camera')} Try another picture<input type="file" accept="image/*" data-file="scan" data-gid="${esc(inGroup || '')}" hidden></label>
+      <button class="btn block" data-action="add" data-gid="${esc(inGroup || '')}">${icon('circle-plus')} Type it instead</button></div></div>`);
+  };
   try {
     const dataUrl = await shrink(file, 1280);
+    say('Reading the bill…');
     const ctx = parseContext(inGroup ? { defaultGroupId: inGroup } : {});
     const p = await aiParse('Read this receipt or payment screenshot.', ctx, dataUrl);
-    hide();
-    if (!p || !p.amount) return toast('Couldn\'t find an amount in that picture');
+    if (!live()) return;   // closed while it was reading
+    if (!p || !p.amount) return fail('Couldn\'t find an amount in that picture. Try a sharper, straight photo.');
     if (inGroup && !p.groupId) { p.groupId = inGroup; p.split = 'equal'; p.memberIds = S.groupMembers(inGroup).map(m => m.id); p.payerId = S.myMemberId(inGroup); }
     openExpense(draftFrom(p, '', true));
-  } catch (e) { toast(e.message || 'Couldn\'t read that picture'); }
+  } catch (e) { fail(e.message || 'Couldn\'t read that picture'); }
+  finally { clearTimeout(slow); setTimeout(() => URL.revokeObjectURL(pic), 60000); }
 }
 function shrink(file, max) {
   return new Promise((resolve, reject) => {
