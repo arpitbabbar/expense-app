@@ -862,4 +862,17 @@ const [page, arg] = route();
 if (page === 'join' && arg) { if (S.state.profile.name) joinFlow(arg); else { S.state.settings.pendingJoin = arg; S.save(); history.replaceState(null, '', location.pathname + '#/home'); } }
 const shared = CAP.sharedText();
 if (shared && S.state.profile.name) forms.quick({ reset() {}, dataset: {} }, new Map([['q', shared]]));
-if ('serviceWorker' in navigator && location.protocol !== 'file:' && location.hostname !== 'localhost') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol !== 'file:' && location.hostname !== 'localhost') {
+  // Pick up a new version when the app comes back to the screen, and reload into it (not in the middle of a sheet)
+  const hadOne = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadOne || reloading) return;
+    const go = () => { if (reloading || sheetOpen()) return; reloading = true; location.reload(); };
+    go();
+    if (!reloading) document.addEventListener('visibilitychange', go);   // after the sheet is done, next time the app comes back
+  });
+}

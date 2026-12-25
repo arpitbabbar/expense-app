@@ -1,5 +1,5 @@
 // Lets the app open without internet. Always tries the network first so updates show up.
-const CACHE = 'hisaab-v12';
+const CACHE = 'hisaab-v13';   // bump together with APP_VERSION in js/config.js
 const FILES = ['./', './index.html', './styles.css', './manifest.json', './privacy.html', './icon.svg', './icon-180.png', './icon-192.png', './icon-512.png',
   './vendor/supabase.js', './js/app.js', './js/ai.js', './js/capture.js', './js/cloud.js', './js/config.js', './js/expense.js', './js/icons.js',
   './js/importer.js', './js/money.js', './js/parser.js', './js/settle.js', './js/store.js', './js/ui.js'];
@@ -13,7 +13,8 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    // no-cache: always ask the server (a quick "unchanged?" check), so a new version shows up at once
+    fetch(new Request(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }))
       .then(res => { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return res; })
       .catch(() => caches.match(e.request, { ignoreSearch: true }))
   );
